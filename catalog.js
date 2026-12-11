@@ -22,7 +22,7 @@ const CURRENCY = {
    shard: 무료 가챠 중복 시 받는 꿈조각 [확정]
    shardPrice: 교환소 가격 (꿈조각) [확정]
    refund: 유료 가챠 중복 시 돌려주는 구름담요 [임시] 꿈조각과 같은 수로 뒀어요
-   bonus: 장착하면 붙는 운동 코인 보너스 [임시] (등급 효과는 '능력치'로 확정, 수치는 미정)
+   bonus: 장착하면 붙는 능력치 [확정 2026-12-11]: 운동 코인과 경험치에 같은 % 보너스
    --------------------------------------------------------- */
 const RANKS = {
   normal: { name: '노멀', shard: 5,   shardPrice: 25,  refund: 5,   bonus: 0.02 },
@@ -125,22 +125,37 @@ const BANNERS = [
   { title: '꿀단지 곰의 꿈',     skin: 'bear',  bg: 'cloud' },
   { title: '코알라의 낮잠 꿈',   skin: 'koala', bg: 'candy' },
 ];
-const LIMITED_COIN_PRICE = { legend: 3000, epic: 1200 };
+/* 한정 코인 가격 (2026-12-12 결정)
+   [확정] 코인 수입은 그대로 두고, 한정 가격을 '시즌 패스 + 매일 45분 운동하는 유저'의 3주 코인 수입에 맞춰요.
+          그 유저가 3주마다 나오는 한정(전설 스킨 + 에픽 배경)을 1주 뒤 코인으로 모두 사면 수입의 약 15%만 남아요
+          (가구·출석 보호권·상시 뽑기에 조금 쓸 여유). 꿈의 탑 패스 코인(한정 가격의 80%)도 이 수입에 들어가요.
+   [임시] 숫자는 아래 COIN_REF 가정과 다른 보상 임시값으로 계산했어요. 보상 값을 바꾸면 단위 테스트가 가격과
+          모델이 어긋났다고 알려줘요(coinIncomeModel, limitedPriceTarget). 전설:에픽 = 2.5:1 */
+const LIMITED_COIN_PRICE = { legend: 46500, epic: 18600 }; // 3주 한정 합 65,100 (목표 limitedPriceTarget() ≈ 65,160)
+/* 한정 꿈조각 가격 (2026-12-12 결정): 1주 지난 한정만 꿈조각 가격을 따로 올려요(상시 스킨·배경 가격은 RANKS 그대로).
+   [확정] 상시 뽑기(500코인)를 돌려 중복 꿈조각으로 사도 코인으로 바로 사는 값과 비슷하게 맞춰요.
+          상시 스킨을 다 모은 뒤에는 상시 뽑기 1회에 꿈조각이 평균 약 10.8개(62%×5 + 30%×15 + 8%×40) 나와서,
+          전설 1,000개 ≈ 뽑기 93회 ≈ 46,300코인, 에픽 400개 ≈ 뽑기 37회 ≈ 18,500코인이에요.
+   [임시] 숫자는 LIMITED_COIN_PRICE 와 상시 확률을 따라가요. 어긋나면 단위 테스트가 알려줘요. */
+const LIMITED_SHARD_PRICE = { legend: 1000, epic: 400 };
+// 기준 유저 가정 [임시]: 하루 45분 운동(1분 약 4kcal), 퀘스트·광고·출석·오늘의 스테이지(실내·야외)·3시간 산책 매일,
+// 리그 2개 평균 175코인/주, 친구 응원 하루 4개·친구 퀘스트·대결(평균 100), 레벨 보상 하루 평균 75코인
+const COIN_REF = { exMin: 45, kcalPerMin: 4, walkMin: 180, dailyStages: 2, leagueCoins: 175, cheersPerDay: 4, duelCoins: 100, levelCoinsPerDay: 75, leftover: 0.15 };
 
 /* ---------------------------------------------------------
    가챠 (11·12번)
-   cost [확정: 한정 1회 = 구름담요 150개] / 상시 비용은 [임시]
-   rates (%) [임시] — 확률은 화면에 공개해요.
+   cost [확정: 한정 1회 = 구름담요 150개, 상시 1회 = 500코인 (2026-12-11)]
+   rates (%) — 한정은 [확정 2026-12-11: 전설 1·에픽 8], 상시 확률은 [임시]. 확률은 화면에 공개해요.
    pity [확정]: 100회 확정, 픽업이 바뀌어도 이월, 한정 스킨이 나오면 0으로
    --------------------------------------------------------- */
 const GACHA = {
   limited: {
     name: '한정 꿈', currency: 'blankets', cost: 150, pity: 100, dup: 'blankets',
-    rates: { legend: 2, epic: 10, rare: 28, normal: 60 },
+    rates: { legend: 1, epic: 8, rare: 28, normal: 63 }, // 레어·노멀 비율은 [임시]
     featuredBgShare: 0.5, // 에픽이 나왔을 때 한정 배경일 확률 [임시]
   },
   standard: {
-    name: '상시 꿈', currency: 'coins', cost: 300, dup: 'shards',
+    name: '상시 꿈', currency: 'coins', cost: 500, dup: 'shards',
     rates: { epic: 8, rare: 30, normal: 62 },
   },
 };
@@ -286,6 +301,10 @@ const FOODS = [
   ['과자 1봉지', 500, 'snack'], ['초콜릿 1개', 250, 'snack'], ['케이크 1조각', 350, 'snack'], ['도넛 1개', 300, 'snack'],
 ].map(([name, kcal, tag]) => ({ name, kcal, tag }));
 
+/* 간식을 많이 먹은 날 (간식 2번 이상, 건강식보다 많을 때) 배가 볼록해져요.
+   그날 운동을 이만큼 하면 배가 다시 쏙 들어가요 [임시] */
+const SNACK_WALKOFF_MIN = 20;
+
 /* 물 마시기 (26번) [임시: 하루 목표 8잔, 1잔 250ml] */
 const WATER_GOAL = 8;
 
@@ -303,3 +322,252 @@ const DIARY_QUESTIONS = [
   '오늘 고마웠던 사람은?', '오늘 먹은 것 중 가장 맛있었던 건?', '요즘 운동하면서 달라진 점은?',
   '오늘 하루를 한 단어로 표현하면?', '지금 가장 해 보고 싶은 운동은?',
 ];
+
+/* ---------------------------------------------------------
+   경험치 · 레벨 (2026-12-11 결정)
+   [확정] 경험치는 운동 + 앱 행동으로 쌓여요. 운동 1분 = 경험치 10.
+   [확정] 레벨 보상은 재화 + 칭호·배지. 스킨 등급 능력치는 코인과 경험치에 같은 %.
+   앱 행동 경험치·하루 한도, 레벨 곡선, 보상 수치, 칭호 이름은 [임시]
+   --------------------------------------------------------- */
+const EXP_PER_MIN = 10;
+const EXP_ACTIONS = {
+  attend: { exp: 30, perDay: 1, name: '출석' },
+  meal:   { exp: 10, perDay: 3, name: '식단 기록' },
+  water:  { exp: 5,  perDay: 8, name: '물 마시기' },
+  diary:  { exp: 20, perDay: 1, name: '일기' },
+  daily:  { exp: 20, name: '일일 퀘스트' },  // 퀘스트는 받을 때마다 (퀘스트 수가 한도예요)
+  weekly: { exp: 50, name: '주간 퀘스트' },
+};
+// 레벨 L → L+1 에 필요한 경험치: 200 + 100 × (L − 1). 하루 30분 운동 + 앱 행동이면 약 400이에요.
+const expToNext = level => 200 + 100 * (level - 1);
+// 레벨이 오를 때마다 코인, 5레벨마다 구름담요(가챠 1회분)
+const LEVEL_REWARD = level => (level % 5 === 0 ? { coins: 100 + level * 10, blankets: 150 } : { coins: 100 + level * 10 });
+const TITLES = [
+  { lv: 1,  name: '새싹 운동냥',   badge: '🌱' },
+  { lv: 5,  name: '꾸준 운동냥',   badge: '🐾' },
+  { lv: 10, name: '땀방울 운동냥', badge: '💧' },
+  { lv: 15, name: '탄탄 운동냥',   badge: '💪' },
+  { lv: 20, name: '철인 운동냥',   badge: '🏅' },
+  { lv: 30, name: '전설의 운동냥', badge: '👑' },
+  { lv: 40, name: '별빛 운동냥',   badge: '🌟' },
+];
+
+/* ---------------------------------------------------------
+   가상 주간 리그 (7·23번을 웹에서 미리 보기) — 진짜 그룹 경쟁은 서버가 필요해서, 지금은 봇과 겨뤄요.
+   [확정] 리그 2개: 하드 리그(운동량 그대로) · 노말 리그(각자 목표 달성률), 두 리그 기록을 모두 비교해 봐요.
+   [확정] 주간 리그, 승급·강등 (듀오링고 참고)
+   티어·인원·승급/강등 인원·봇 세기·보상은 [임시]. 보상은 재화 설계를 건드리지 않게 코인만 줘요.
+   --------------------------------------------------------- */
+const LEAGUE_TIERS = [
+  { name: '브론즈',   emoji: '🥉' },
+  { name: '실버',     emoji: '🥈' },
+  { name: '골드',     emoji: '🥇' },
+  { name: '플래티넘', emoji: '💠' },
+  { name: '다이아',   emoji: '💎' },
+];
+const LEAGUE_KINDS = {
+  hard:   { name: '하드 리그', desc: '이번 주 운동량(kcal)을 그대로 겨뤄요', unit: 'kcal' },
+  normal: { name: '노말 리그', desc: '각자 정한 주간 운동 목표를 얼마나 채웠는지(%)로 겨뤄요', unit: '%' },
+};
+const LEAGUE = {
+  size: 15,          // 한 조 인원 (나 + 봇 14)
+  promote: 3,        // 위에서 3명 승급
+  demote: 3,         // 아래에서 3명 강등
+  // 티어별 봇의 한 주 기록 기준값 (하드: kcal, 노말: 달성률 %). 봇마다 0.3~1.6배로 흩어져요.
+  botBase: { hard: [500, 800, 1200, 1700, 2300], normal: [40, 55, 70, 85, 100] },
+  rewards: [ // 순위 → 코인
+    { upTo: 1, coins: 400 }, { upTo: 3, coins: 250 }, { upTo: 7, coins: 120 }, { upTo: 15, coins: 40 },
+  ],
+  weeklyGoalDefault: 150, // 노말 리그의 주간 운동 목표 기본값(분). 바꾸면 다음 주부터 적용돼요.
+};
+const BOT_NAMES = [
+  '새벽런 치즈', '요가하는 삼색이', '줄넘기 고등어', '헬스장 턱시도', '산책왕 누룽지', '스쿼트 호떡',
+  '필라테스 모찌', '자전거 까망이', '등산하는 보리', '플랭크 두부', '런지 콩떡', '수영하는 미역',
+  '계단왕 단호박', '스트레칭 솜사탕', '버피 감자', '덤벨 만두', '아침 조깅 라떼', '저녁 걷기 우동',
+];
+
+/* ---------------------------------------------------------
+   친구 (33~44번을 웹에서 미리 보기) — 진짜 친구는 서버가 필요해서, 지금은 봇 친구와 놀아요.
+   [확정] 보상: 쓰다듬기·응원(36번)과 친구 퀘스트(39번)는 코인만, 친구 초대(44번)만 구름담요
+   [확정] 선물(43번): 산책 기념품·가구·치장템(시즌 패스 치장템 포함)까지. 재화와 스킨은 선물할 수 없어요.
+   [확정] BMI·식단·체중은 친구에게 항상 비공개 (34번)
+   하루 횟수 한도, 보상 수치, 목표량, 친구 수 상한, 봇 친구 콘텐츠는 [임시]
+   --------------------------------------------------------- */
+const FRIEND = {
+  max: 30,               // 친구 수 상한 [임시]
+  sendPerDay: 5,         // 쓰다듬기·응원 보내기, 하루 합계 (36번) [임시]
+  recvCoins: 5,          // 받은 쓰다듬기·응원 1개당 코인 (36번) [임시]
+  recvMaxPerDay: 10,     // 하루에 코인으로 받는 응원 수 상한 [임시]
+  nudgePerDay: 3,        // 깨우기 하루 횟수 (38번) [임시]
+  giftPerDay: 3,         // 선물 보내기 하루 횟수 (43번) [임시]
+  guestChance: 0.35,     // 친구 고양이가 하루에 내 방에 놀러 올 확률 (42번) [임시]
+  quest: { goalMin: 300, reward: { coins: 200 } }, // 친구 퀘스트: 둘이 합쳐 한 주 운동 분 (39번) [임시]
+  duel: { days: 7, win: { coins: 150 }, draw: { coins: 100 }, lose: { coins: 50 } }, // 1:1 대결 (40번) [임시]
+  invite: { blankets: 150 }, // 초대한 사람·가입한 사람 각각 (44번). 구름담요 [확정], 개수 [임시]
+  // 아래는 봇 친구를 움직이는 값이에요 (미리 보기 전용)
+  botCheerChance: 0.5,   // 봇 친구가 하루에 나를 응원할 확률
+  botGiftChance: 0.15,   // 봇 친구가 하루에 선물을 보낼 확률
+  botVisitChance: 0.3,   // 봇 친구가 하루에 내 방에 발자국을 남길 확률
+};
+// 봇 친구 [임시 콘텐츠]. mins: 한 번 운동하는 평균 분, days: 한 주에 운동하는 날 수, goal: 노말 기준 주간 목표(분)
+const FRIEND_BOTS = [
+  { id: 'bori',  nick: '보리집사',   cat: '보리', skin: 'gray',    bg: 'forest', items: ['plant', 'ball'],          stage: 2, mins: 40, days: 5, goal: 180, hi: '숲속 오두막에 놀러 온 걸 환영한다냥!' },
+  { id: 'mochi', nick: '모찌언니',   cat: '모찌', skin: 'white',   bg: 'room',   items: ['milk', 'toy'],            stage: 3, mins: 25, days: 4, goal: 120, hi: '우유 한 잔 하고 가라냥~' },
+  { id: 'kong',  nick: '콩이아빠',   cat: '콩이', skin: 'tuxedo',  bg: 'beach',  items: ['gold', 'ball', 'frame'],  stage: 1, mins: 55, days: 6, goal: 300, hi: '금메달 보이냥? 다음 대결도 질 생각 없다냥!' },
+  { id: 'dubu',  nick: '두부랑',     cat: '두부', skin: 'calico',  bg: 'starry', items: ['plant', 'frame'],         stage: 4, mins: 20, days: 3, goal: 90,  hi: '별 보면서 스트레칭하는 중이다냥.', mobile: true },
+  { id: 'nuri',  nick: '누리러너',   cat: '누리', skin: 'dog',     bg: 'room',   items: ['toy'],                    stage: 3, mins: 35, days: 4, goal: 150, hi: '꿈속에서는 강아지라 달리기가 빠르다냥!' },
+  { id: 'haru',  nick: '하루하루',   cat: '하루', skin: 'fox',     bg: 'aurora', items: ['plant', 'milk', 'gold'],  stage: 1, mins: 60, days: 5, goal: 240, hi: '한정 꿈에서 여우가 됐다냥. 부럽냥?', mobile: true },
+];
+// 친구 소식 (37번): 숫자 대신 고양이 이야기로 보여줘요
+const FRIEND_FEED = [
+  '{nick}네 {cat}가 {ex} {min}분을 마치고 쿨쿨 잠들었다냥.',
+  '{nick}네 {cat}가 {ex} {min}분을 하고 꿈속으로 떠났다냥.',
+  '{nick}네 {cat}가 {ex} {min}분 뒤에 물을 벌컥벌컥 마셨다냥.',
+  '{nick}네 {cat}가 {ex} {min}분을 해내고 꼬리를 살랑살랑 흔들었다냥.',
+];
+
+/* ---------------------------------------------------------
+   스테이지 (45번, 2026-12-11 승인) — 링피트처럼 몬스터를 만나면 운동으로 공격해요
+   세계관: 운동하고 잠든 헬냥이의 꿈에 '악몽 몬스터'가 나타나요. 운동으로 쓰러뜨리면 꿈이 맑아져요.
+   [확정] 실내 스테이지와 야외 스테이지를 나눠요 (운동하는 곳에 맞게).
+   [확정] 실내: 화면 박자 따라 하기가 기본, 휴대폰에서는 동작 센서 자동 세기도 골라요.
+   [확정] 야외: 음성 인터벌 미션이 기본, '걸은 시간으로 자동 공격'과 'GPS 거리로 공격'은 사용자가 골라요.
+   [확정] 스테이지 모드 3가지: 모험(월드맵 + 챕터 보스) · 꿈의 탑(무한) · 오늘의 스테이지(매일).
+   [확정] 보상: 코인 + 챕터 보스 첫 클리어 구름담요 + 몬스터 도감. 운동 시간은 운동 기록·코인·경험치·리그·퀘스트에 그대로 들어가요.
+   몬스터·동작·체력·데미지·보상 수치와 이름은 [임시]
+   --------------------------------------------------------- */
+// 스테이지에서 한 운동이 운동 기록에 남을 때의 종류 (실내는 횟수로, 야외는 시간으로 칼로리를 계산해요)
+const STAGE_EXERCISES = [
+  { id: 'stage-in',  name: '실내 스테이지', kcalPerHour: 300, emoji: '⚔️', stage: true },
+  { id: 'stage-out', name: '야외 스테이지', kcalPerHour: 216, emoji: '🗺️', stage: true },
+];
+// 실내 공격 동작 [임시]: beat = 1회 박자(초), power = 1회 데미지, kcal = 1회 칼로리, set = 한 세트 횟수
+// sensor = 폰 동작 센서로 셀 수 있는지, thr = 센서 문턱값(m/s²), cue = 박자 안내 [내려가기, 올라오기]
+const STAGE_MOVES = [
+  { id: 'squat', name: '스쿼트',       emoji: '🏋️', beat: 3.0, power: 12, kcal: 0.32, set: 10, sensor: true,  thr: 1.6, cue: ['앉아요', '일어나요'], tip: '발은 어깨너비, 무릎이 발끝을 넘지 않게' },
+  { id: 'jack',  name: '점핑잭',       emoji: '🤸', beat: 1.4, power: 6,  kcal: 0.2,  set: 20, sensor: true,  thr: 3.0, cue: ['벌려요', '모아요'],   tip: '층간 소음이 걱정되면 뛰지 말고 발을 옆으로 내딛어요' },
+  { id: 'knee',  name: '제자리 무릎 올리기', emoji: '🦵', beat: 1.2, power: 5, kcal: 0.15, set: 20, sensor: true, thr: 2.0, cue: ['왼쪽', '오른쪽'], tip: '배꼽 높이까지 무릎을 번갈아 올려요' },
+  { id: 'lunge', name: '런지',         emoji: '🚶', beat: 3.2, power: 14, kcal: 0.35, set: 10, sensor: true,  thr: 1.6, cue: ['내려가요', '올라와요'], tip: '다리를 번갈아 앞으로 내딛어요' },
+  { id: 'push',  name: '무릎 대고 팔굽혀펴기', emoji: '💪', beat: 3.0, power: 15, kcal: 0.4, set: 8, sensor: false, thr: 0, cue: ['내려가요', '밀어요'], tip: '폰은 바닥에 두고 박자를 따라 해요' },
+];
+/* 휴식 타이머 (2026-12-12 결정): 스테이지 중에 사용자가 직접 정한 길이만큼 쉬어요. 쉬는 동안 몬스터 체력은 그대로예요.
+   실내: 세트 사이 휴식은 운동의 일부라 운동 시간에 들어가요. 세트를 끝까지 하면 자동으로 쉬게 할 수 있어요(기본 켜짐).
+   야외: 시간·거리가 곧 공격이라 쉬는 동안은 진행이 멈추고 운동 시간에서도 빠져요. 끝나면 소리로 다시 출발해요.
+   길이 고르기·한 번에 늘리는 시간은 [임시] */
+const STAGE_REST = { options: [30, 60, 90, 120, 180, 300], defaultSec: 60, addSec: 30, maxSec: 600 };
+/* 사용자 체력과 몬스터 공격 (2026-12-12 결정)
+   [확정] 실내: 세트를 하나 끝내면 몬스터 차례. 버티기 방어(고를 수 있어요)로 피해를 줄이고, '그냥 맞기'도 돼요.
+          정한 휴식 시간이 끝나고도 오래 쉬면(일시정지는 빼고) 몬스터가 공격해요.
+   [확정] 야외: GPS 모드에서만 공격해요. 싸우는 동안 일정 시간마다 실제로 움직인 속도가 기준보다 느리면 맞아요.
+   [확정] 체력이 0이 되면 기절: 정해진 시간 쉬고 체력 절반으로 이어서 싸워요(몬스터 체력은 그대로). 기절할 때마다 클리어 코인이 줄어요.
+   숫자는 모두 [임시] */
+const STAGE_FIGHT = {
+  hp: { base: 100, perLevel: 5 },            // 사용자 체력 = 100 + 레벨 × 5
+  atk: { normal: 12, boss: 20, grow: 0.3 },  // 몬스터 공격력. 스테이지 체력 배수가 오른 만큼의 30%씩 세져요
+  guards: [                                  // 버티기 방어 동작
+    { id: 'wallsit',   name: '벽 스쿼트',         emoji: '🧱', sec: 20, tip: '벽에 등을 대고 무릎을 90도로 굽혀 버텨요' },
+    { id: 'plank',     name: '플랭크',            emoji: '🪵', sec: 20, tip: '팔꿈치와 발끝으로 몸을 일자로. 힘들면 무릎을 대요' },
+    { id: 'squathold', name: '스쿼트 자세 버티기', emoji: '🧘', sec: 15, tip: '스쿼트로 앉은 자세에서 멈춰 버텨요' },
+  ],
+  guardBlock: 0.8,         // 끝까지 버티면 피해를 80% 줄여요. 중간에 그만두면 버틴 비율만큼
+  guardKcalPerSec: 0.07,   // 버티기 1초 칼로리 (1분 약 4kcal)
+  restGraceSec: 30,        // 정한 휴식이 끝나고 30초 안에 다음 세트를 시작하지 않으면 공격
+  restRepeatSec: 60,       // 그 뒤로도 시작하지 않으면 60초마다
+  faint: { sec: 60, hpBack: 0.5, coinCut: 0.1, coinCutMax: 0.5 }, // 기절: 60초 쉬고 체력 50%로. 기절마다 클리어 코인 −10% (최대 −50%, 패스 코인은 그대로)
+  weakKillHeal: 0.1,       // 약점 동작으로 몬스터를 쓰러뜨리면 체력 10% 회복
+  gps: { everySec: 60, minMpm: { walk: 50, run: 100 } }, // 1분마다 확인: 걷기 1분 50m(시속 3km)·달리기 1분 100m(시속 6km)보다 느리면 맞아요
+};
+const STAGE_WEAK_MULT = 1.5;   // 약점 동작으로 공격하면 데미지 ×1.5 [임시]
+// 야외 [임시]: 몬스터 체력 1 = GPS 1m. 시간 모드는 1분에 80(걷는 속도쯤), 음성 인터벌은 빠르게 1번에 120.
+const STAGE_OUT = {
+  kinds: {
+    walk: { name: '걷기',   emoji: '🚶', kcalPerHour: 216, fast: '빠르게 걷기', slow: '천천히 걷기' },
+    run:  { name: '달리기', emoji: '🏃', kcalPerHour: 480, fast: '힘껏 달리기', slow: '가볍게 뛰기' },
+  },
+  modes: {
+    voice: { name: '음성 인터벌 미션', emoji: '🔊', desc: '몬스터를 만나면 "30초 빠르게!" 같은 음성 안내를 따라 해요. 기본 방식이에요.' },
+    time:  { name: '걸은 시간으로 자동 공격', emoji: '⏱️', desc: '계속 움직이면 시간이 지날수록 자동으로 공격해요. 소리·진동으로 알려줘요.' },
+    gps:   { name: 'GPS 거리로 공격', emoji: '📍', desc: '실제로 이동한 거리(1m = 데미지 1)로 공격해요. 위치 권한이 필요해요.' },
+  },
+  exploreSec: 60,     // 몬스터를 만나기 전 탐험 시간 (음성·시간 모드)
+  exploreM: 80,       // 몬스터를 만나기 전 탐험 거리 (GPS 모드)
+  timeDpm: 80,        // 시간 모드: 1분에 주는 데미지
+  fastSec: 30,        // 음성 인터벌: 빠르게
+  slowSec: 60,        // 음성 인터벌: 쉬며 천천히
+  fastDmg: 120,       // 음성 인터벌: 빠르게 1번에 주는 데미지
+  gpsMaxSpeed: 7,     // GPS 튐 거르기: 초속 7m(시속 25km)보다 빠른 이동은 버려요
+  gpsMaxAccuracy: 35, // GPS 오차가 35m보다 크면 버려요
+};
+// 악몽 몬스터 [임시 콘텐츠]. world: in(실내)/out(야외), hp: 기본 체력, weak: 약점 동작(실내)
+const MONSTERS = [
+  // 실내 — 집 안의 유혹
+  { id: 'slime',   world: 'in',  name: '뒹굴 슬라임',   emoji: '🫠', hp: 120, weak: 'squat', story: '이불 속에서 태어난 말랑한 게으름. 일어나기만 하면 녹아 없어져요.' },
+  { id: 'pillow',  world: 'in',  name: '늦잠 베개',     emoji: '🛏️', hp: 150, weak: 'jack',  story: '"5분만 더…"를 속삭이는 베개. 폴짝 뛰면 깜짝 놀라 도망가요.' },
+  { id: 'phone',   world: 'in',  name: '폰박쥐',        emoji: '🦇', hp: 140, weak: 'knee',  story: '밤새 화면을 보게 만드는 박쥐. 무릎을 올리면 날개가 꺾여요.' },
+  { id: 'snack',   world: 'in',  name: '야식 유령',     emoji: '👻', hp: 170, weak: 'lunge', story: '밤 11시에 냉장고 문을 열게 하는 유령. 런지 한 번에 배고픔이 사라져요.' },
+  { id: 'soda',    world: 'in',  name: '탄산 요정',     emoji: '🫧', hp: 160, weak: 'jack',  story: '톡톡 튀는 유혹. 같이 뛰어 주면 김이 빠져요.' },
+  { id: 'sofa',    world: 'in',  name: '소파 골렘',     emoji: '🛋️', hp: 220, weak: 'push',  story: '앉으면 못 일어나게 붙잡는 골렘. 팔 힘으로 밀어내요.' },
+  { id: 'snail',   world: 'in',  name: '미루기 달팽이', emoji: '🐌', hp: 190, weak: 'knee',  story: '"내일부터 하자"가 입버릇인 달팽이. 빠른 발놀림에 약해요.' },
+  // 실내 보스
+  { id: 'blanketKing', world: 'in', boss: true, name: '이불 대왕',   emoji: '👑', hp: 520, weak: 'squat', story: '침실을 다스리는 포근한 왕. 스쿼트로 일어설 때마다 왕관이 흔들려요.' },
+  { id: 'nightDragon', world: 'in', boss: true, name: '야식 드래곤', emoji: '🐉', hp: 680, weak: 'lunge', story: '치킨 냄새를 뿜는 드래곤. 런지로 한 걸음씩 다가가요.' },
+  { id: 'couchTitan',  world: 'in', boss: true, name: '소파 거인',   emoji: '🗿', hp: 820, weak: 'push',  story: '거실 전체가 소파가 된 거인. 마지막 꿈의 문지기예요.' },
+  // 야외 — 바깥길의 방해꾼
+  { id: 'crow',    world: 'out', name: '귀찮음 까마귀', emoji: '🐦', hp: 300, story: '"그냥 집에 가자"고 까악까악 울어요. 계속 걸으면 지쳐서 날아가요.' },
+  { id: 'puddle',  world: 'out', name: '웅덩이 개구리', emoji: '🐸', hp: 260, story: '길 한가운데서 첨벙첨벙. 성큼성큼 지나가면 비켜요.' },
+  { id: 'wind',    world: 'out', name: '맞바람 도깨비', emoji: '🌬️', hp: 340, story: '앞에서 바람을 불어 발걸음을 늦춰요. 꾸준한 걸음엔 못 버텨요.' },
+  { id: 'hill',    world: 'out', name: '오르막 거북',   emoji: '🐢', hp: 380, story: '등껍질이 언덕만 해요. 한 걸음씩 오르면 결국 넘어가요.' },
+  { id: 'cloud',   world: 'out', name: '먹구름 양',     emoji: '🌧️', hp: 320, story: '비를 뿌릴 듯 말 듯 겁을 줘요. 움직이면 구름이 흩어져요.' },
+  { id: 'shadow',  world: 'out', name: '밤길 그림자',   emoji: '🌑', hp: 360, story: '해 질 녘에 길게 늘어나는 그림자. 발걸음 소리를 싫어해요.' },
+  // 야외 보스
+  { id: 'stormKing', world: 'out', boss: true, name: '장마 구름왕', emoji: '⛈️', hp: 700, story: '공원 하늘을 뒤덮은 구름의 왕. 끝까지 걸으면 해가 나와요.' },
+  { id: 'mountain',  world: 'out', boss: true, name: '언덕 산신령', emoji: '⛰️', hp: 850, story: '"여기까지 올라오면 인정해 주마." 구름 언덕의 주인이에요.' },
+  { id: 'nightmare', world: 'out', boss: true, name: '악몽 늑대',   emoji: '🐺', hp: 1000, story: '꿈속 바깥길 끝에서 기다리는 늑대. 쓰러뜨리면 아침이 와요.' },
+];
+// 모험 (월드맵): 챕터마다 스테이지 3개 + 보스 1개. hpMult: 챕터 체력 배수 [임시]
+const STAGE_WORLDS = {
+  in: {
+    name: '꿈속 집', emoji: '🏠', desc: '거실에서 제자리 운동으로 싸워요',
+    chapters: [
+      { name: '포근한 침실', hpMult: 1,    stages: [['slime'], ['pillow', 'slime'], ['phone', 'pillow']], boss: 'blanketKing' },
+      { name: '야식 부엌',   hpMult: 1.25, stages: [['snack'], ['soda', 'snack'], ['phone', 'soda', 'snack']], boss: 'nightDragon' },
+      { name: '소파 거실',   hpMult: 1.5,  stages: [['sofa'], ['snail', 'sofa'], ['slime', 'snail', 'sofa']], boss: 'couchTitan' },
+    ],
+  },
+  out: {
+    name: '꿈속 바깥길', emoji: '🌳', desc: '걷거나 달리면서, 화면 대신 소리로 싸워요',
+    chapters: [
+      { name: '새벽 골목',  hpMult: 1,    stages: [['crow'], ['puddle', 'crow'], ['wind', 'puddle']], boss: 'stormKing' },
+      { name: '바람 공원',  hpMult: 1.2,  stages: [['cloud'], ['wind', 'cloud'], ['crow', 'cloud', 'wind']], boss: 'mountain' },
+      { name: '구름 언덕',  hpMult: 1.4,  stages: [['hill'], ['shadow', 'hill'], ['puddle', 'shadow', 'hill']], boss: 'nightmare' },
+    ],
+  },
+};
+// 보상 [임시]: 운동 코인·경험치는 평소처럼 따로 받아요. 아래는 스테이지를 깼을 때 더 주는 보상이에요.
+const STAGE_REWARD = {
+  first: chapter => ({ coins: 60 + 20 * chapter }),      // 모험 스테이지 첫 클리어 (chapter 0부터)
+  repeat: { coins: 15 },                                  // 이미 깬 모험 스테이지를 다시 깼을 때
+  bossFirst: chapter => ({ coins: 200 + 50 * chapter, blankets: 50 }), // [확정: 보스 첫 클리어 구름담요] 개수는 [임시]
+  bossRepeat: { coins: 40 },
+  daily: { coins: 80 },                                   // 오늘의 스테이지 (실내·야외 각각 하루 1번)
+};
+/* 꿈의 탑 — 시즌제 (2026-12-12 결정)
+   [확정] 시즌(시즌 패스와 같은 두 달)마다 100층까지, 시즌이 바뀌면 1층부터 다시 올라요.
+   [확정] 보상은 실내·야외 탑을 묶어서, 둘 중 더 높이 오른 층 기준으로 시즌에 한 번만 줘요.
+   [확정] 구름담요는 10층마다. 재화 대신 시즌 한정 배지·트로피(치장)도 줘요.
+   [확정] 코인: 시즌 패스가 있으면 100층까지 받는 탑 코인 합이 그 시즌 한정(1주 뒤 코인 가격) 합의 80%가 돼요.
+          패스가 없으면 층마다 조금만 줘요. 시즌 중간에 패스를 사면 이미 오른 층의 패스 코인도 받아요.
+   층 코인·구름담요 개수·체력 증가·배지 이름은 [임시] */
+const TOWER = {
+  maxFloor: 100,
+  bossEvery: 10,
+  grow: { in: { hp: 0.12, maxMonsters: 3 }, out: { hp: 0.02, maxMonsters: 2 } }, // 층마다 체력 증가. 야외는 걸어서 100층에 닿게 완만하게 [임시]
+  floorCoins: 20,          // 무료: 처음 오른 층마다 코인 [임시]
+  blanketsEvery: 10,       // [확정] 10층마다 구름담요
+  blankets: 30,            // [임시] 한 번에 30개 → 시즌 최대 300개
+  passShare: 0.8,          // [확정] 패스가 있으면 탑 코인 합 = 시즌 한정 코인 가격 합 × 80%
+  cosmetics: [             // 시즌 한정 치장 보상 [임시 이름]
+    { floor: 50,  id: 'badge',  name: '꿈의 탑 50층 배지',   emoji: '🎖️' },
+    { floor: 100, id: 'trophy', name: '꿈의 탑 정복 트로피', emoji: '🏆' },
+  ],
+};

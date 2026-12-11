@@ -11,7 +11,8 @@
 /* ---------------------------------------------------------
    1. 설정값 (원작의 규칙을 그대로 옮겼어요)
    --------------------------------------------------------- */
-const STORAGE_KEY = 'hellnyang.v1';
+// 테스트 페이지(web/tests/)는 진짜 기록을 건드리지 않게 다른 키를 써요
+const STORAGE_KEY = window.TWINFIT_STORAGE_KEY || 'hellnyang.v1';
 const KCAL_PER_KG = 7700;            // 지방 1kg ≈ 7,700kcal
 const MAX_WORKOUT_SEC = 3 * 60 * 60; // 한 번에 최대 3시간까지 인정
 const DEMO_ID = 'demo';
@@ -106,15 +107,17 @@ function newUser(id, pwHash, start, target) {
     workouts: [], active: null,
   };
   normalizeExtra(u);
+  u.tourDone = false; // 새로 가입하면 처음 안내를 보여줘요 (체험 계정은 makeDemoUser 에서 끄고, 설정에서 다시 볼 수 있어요)
   return u;
 }
 
-const DEMO_VERSION = 2; // 체험 계정 내용이 바뀌면 올려요. 예전 체험 계정은 새로 만들어요.
+const DEMO_VERSION = 5; // 체험 계정 내용이 바뀌면 올려요. 예전 체험 계정은 새로 만들어요 (로그인된 채여도 시작할 때 바꿔요).
 function makeDemoUser() {
   const day = 86400000, t = now();
   const weights = [80, 79.2, 78.6, 77.5, 76.9, 75.8, 74.9, 73.6, 72.5, 71.2];
   const u = newUser(DEMO_ID, null, 80, 60);
   u.isDemo = true;
+  u.tourDone = true;
   u.weightLog = weights.map((w, i) => ({ t: t - (weights.length - 1 - i) * 3 * day, w }));
   u.createdAt = u.weightLog[0].t;
   u.currentWeight = weights[weights.length - 1];
@@ -144,13 +147,19 @@ async function hashPw(id, pw) {
 /* ---------------------------------------------------------
    3. 계산 도우미
    --------------------------------------------------------- */
-const exById = id => EXERCISES.find(e => e.id === id) || EXERCISES[0];
+const exById = id => EXERCISES.find(e => e.id === id) || STAGE_EXERCISES.find(e => e.id === id) || EXERCISES[0]; // 스테이지 기록도 찾아요 (catalog.js)
 const itemById = id => ITEMS.find(i => i.id === id);
 const round1 = n => Math.round(n * 10) / 10;
 const clamp = (n, a, b) => Math.min(b, Math.max(a, n));
 const validWeight = w => Number.isFinite(w) && w >= 20 && w <= 300;
 const kcalOf = (ex, sec) => (sec / 3600) * ex.kcalPerHour; // 원작 버그 수정: 초 → 시간으로 환산
-const elapsed = u => (u.active ? Math.max(0, Math.floor((Date.now() - u.active.startedAt) / 1000)) : 0);
+// 운동 시간: 시작 시각부터 지금(일시정지 중이면 멈춘 시각)까지에서 쉰 시간을 빼요
+const elapsed = u => {
+  const a = u.active;
+  if (!a) return 0;
+  const ref = a.pausedAt || Date.now();
+  return Math.max(0, Math.floor((ref - a.startedAt - (a.pausedMs || 0)) / 1000));
+};
 
 // 원작 Cat()의 MyProgress 공식을 그대로 사용: 남은 비율(%)
 function progressOf(u) {
@@ -243,7 +252,8 @@ function scheduleRerender() {
 function catArt(stage, opts = {}) {
   const skin = opts.skin || (me() ? equippedSkin(me()) : null);
   const src = (!skin || skin.id === 'basic') ? asset(ASSETS.cat[stage]) : null;
-  return src ? `<img src="${src}" alt="${STAGES[stage].name} 고양이">` : catSVG(stage, { ...opts, skin });
+  // opts.full: 간식을 많이 먹은 날 배가 볼록 (그림 이미지는 옆으로 살짝 늘려요)
+  return src ? `<img src="${src}"${opts.full ? ' class="full-belly"' : ''} alt="${STAGES[stage].name} 고양이${opts.full ? ' (배가 볼록)' : ''}">` : catSVG(stage, { ...opts, skin });
 }
 // 동그란 프로필: 이미지가 있으면 얼굴 쪽을 확대해서 보여줘요
 function catAvatar(stage) {
@@ -271,8 +281,9 @@ function catSVG(stage, opts = {}) {
   const stripes = !(skin && skin.stripes === false);
   const id = 'cat' + (++svgSeq);
   const cx = 140, T = 66, B = 278;
-  const W = [86, 86, 104, 126, 150, 176][stage];
-  const bulge = [0, 0, 3, 7, 12, 18][stage];
+  const full = opts.full ? 1 : 0; // 간식을 많이 먹은 날: 배가 잠깐 볼록해져요 (6번)
+  const W = [86, 86, 104, 126, 150, 176][stage] + full * 16;
+  const bulge = [0, 0, 3, 7, 12, 18][stage] + full * 10;
   const L = cx - W / 2, R = cx + W / 2;
   const r = 36, rb = 24 + stage * 3;
   const body = `M${L + r} ${T}H${R - r}Q${R} ${T} ${R} ${T + r}C${R + bulge} ${T + r + 50} ${R + bulge} ${B - rb - 40} ${R} ${B - rb}Q${R} ${B} ${R - rb} ${B}H${L + rb}Q${L} ${B} ${L} ${B - rb}C${L - bulge} ${B - rb - 40} ${L - bulge} ${T + r + 50} ${L} ${T + r}Q${L} ${T} ${L + r} ${T}Z`;
@@ -352,6 +363,7 @@ function catSVG(stage, opts = {}) {
   const sparkles = stage === 0 ? star(L - 26, T + 8, 10) + star(R + 30, T + 34, 8) + star(L - 18, T + 124, 6) + star(R + 22, T + 150, 6) : '';
   const drop = (x, y) => `<path d="M${x} ${y}c5 8 7 12 7 15a7 7 0 0 1-14 0c0-3 2-7 7-15z" fill="#A8DEFF" stroke="#4AA8DA" stroke-width="1.5"/>`;
   const sweat = opts.sweat ? drop(R + 12, T + 6) + drop(L - 16, T + 34) : stage === 5 ? drop(R + 14, T + 16) : '';
+  const crumbs = full ? `<g fill="#C98A4B"><circle cx="${cx + 16}" cy="${T + 74}" r="2.6"/><circle cx="${cx - 13}" cy="${T + 77}" r="2"/><circle cx="${cx + 5}" cy="${T + 82}" r="1.8"/></g>` : '';
   let dumbbell = '';
   if (opts.dumbbell) {
     const bx1 = cx - px - 36, bx2 = cx + px + 36;
@@ -378,7 +390,7 @@ function catSVG(stage, opts = {}) {
     ${earsFront}
     ${eyePatch}${eyes}${blush}${whiskers}${nose}${mouth}
     ${dumbbell}${paws}${feet}
-    ${sparkles}${sweat}
+    ${sparkles}${sweat}${crumbs}
   </svg>`;
 }
 
@@ -396,21 +408,23 @@ const coinIcon = () => '<span class="coin-icon" aria-hidden="true">냥</span>';
 /* ---------------------------------------------------------
    6. 화면 전환
    --------------------------------------------------------- */
-const state = { view: 'auth', prevView: null, authTab: 'login', lastStage: null, dreamTab: 'gacha', shopTab: 'coin', pendingPhoto: null };
+const state = { view: 'auth', prevView: null, authTab: 'login', lastStage: null, dreamTab: 'gacha', shopTab: 'coin', pendingPhoto: null, levelUps: [] };
 let tickTimer = null;
 // 하단 탭 5개 + 탭이 없는 하위 화면
 const TABS = [['home', '홈'], ['exercise', '운동'], ['record', '기록'], ['dream', '꿈'], ['shop', '상점']];
-const SUB_VIEWS = { me: 'home', quest: 'home', walk: 'home', dex: 'home', settings: 'home' };
+const SUB_VIEWS = { me: 'home', quest: 'home', walk: 'home', dex: 'home', settings: 'home', gachainfo: 'dream', league: 'home', friends: 'home', visit: 'home', stage: 'exercise', stagerun: 'exercise' };
 const VIEWS = [...TABS.map(t => t[0]), ...Object.keys(SUB_VIEWS)];
 const VIEW_FN = {
   home: viewHome, exercise: viewExercise, record: viewRecord, dream: viewDream, shop: viewShop,
-  me: viewMe, quest: viewQuest, walk: viewWalk, dex: viewDex, settings: viewSettings,
+  me: viewMe, quest: viewQuest, walk: viewWalk, dex: viewDex, settings: viewSettings, gachainfo: viewGachaInfo, league: viewLeague, friends: viewFriends, visit: viewVisit,
+  stage: viewStage, stagerun: viewStageRun, // stage.js
 };
 
 function route() {
   let hash = location.hash.replace('#', '');
   if (hash === 'store') hash = 'shop'; // 예전 주소
   state.view = me() ? (VIEWS.includes(hash) ? hash : 'home') : 'auth';
+  if (state.view !== 'home') state.roomEdit = false;
   render();
 }
 function go(view) {
@@ -425,6 +439,7 @@ function render() {
   const u = me();
   if (!u) state.view = 'auth';
   if (u) syncDay(u);
+  stageOnRender(); // 스테이지 전투 화면을 떠나면 진행 중인 세트를 끝내요 (stage.js)
   const el = document.getElementById('view');
   el.innerHTML = !u ? viewAuth() : (VIEW_FN[state.view] || viewHome)(u);
   el.classList.toggle('no-tabbar', !u);
@@ -435,6 +450,9 @@ function render() {
   }
   renderTabbar(u);
   afterRender(u);
+  if (state.levelUps.length) setTimeout(showLevelUps, 350);
+  else if (u && u.league.result && state.view === 'home') setTimeout(showLeagueResult, 600);
+  if (tour.i >= 0) requestAnimationFrame(drawTour);
 }
 
 function renderTabbar(u) {
@@ -442,10 +460,10 @@ function renderTabbar(u) {
   if (!u) { bar.hidden = true; return; }
   bar.hidden = false;
   const cur = SUB_VIEWS[state.view] || state.view;
-  const claim = claimableCount(u) > 0 || !attendedToday(u) || walkState(u) === 'back';
+  const claim = claimableCount(u) > 0 || !attendedToday(u) || walkState(u) === 'back' || friendInboxCount(u) > 0;
   bar.innerHTML = TABS.map(([v, label]) => {
     const on = cur === v;
-    const live = v === 'exercise' && u.active ? '<i class="dot-live" aria-label="운동 중"></i>'
+    const live = v === 'exercise' && (u.active || u.stageRun) ? '<i class="dot-live" aria-label="운동 중"></i>'
       : v === 'home' && claim ? '<i class="dot-new" aria-label="받을 보상 있음"></i>' : '';
     return `<button class="tab${on ? ' on' : ''}" data-nav="${v}"${state.view === v ? ' aria-current="page"' : ''}>${ICON[v]}<span>${label}</span>${live}</button>`;
   }).join('');
@@ -482,6 +500,8 @@ function updateLive() {
   if (k) k.textContent = kcal.toFixed(1);
   const c = document.querySelector('[data-live="coins"]');
   if (c) c.textContent = fmtInt(kcal * coinMultiplier(u).mult);
+  const x = document.querySelector('[data-live="exp"]');
+  if (x) x.textContent = fmtInt(workoutExp(u, Math.min(sec, MAX_WORKOUT_SEC)));
 }
 
 /* ---------------------------------------------------------
@@ -529,7 +549,9 @@ function viewAuth() {
       ${isLogin ? loginForm : registerForm}
     </div>
     <div class="auth-extra">
-      <button class="btn btn-ghost" data-action="demo">🐾 체험 계정으로 둘러보기</button>    </div>
+      <button class="btn btn-ghost" data-action="demo">🐾 체험 계정으로 둘러보기</button>
+      <label class="btn btn-text" role="button" tabindex="0">📂 백업 파일로 계정 되살리기<input type="file" accept="application/json,.json" hidden data-change="restore-file"></label>
+    </div>
   </section>`;
 }
 
@@ -552,11 +574,13 @@ function viewHome(u) {
     <div><p class="hello">안녕하세요, <b>${esc(u.id)}</b>님</p><h2 class="stage-name">${st.name}</h2></div>
     ${mood ? `<span class="mood-chip" title="오늘 식단·물에 따른 기분">${mood.emoji} ${mood.name}</span>` : ''}
   </header>
+  ${levelChip(u)}
   ${u.active ? activeBanner(u) : ''}
+  ${u.stageRun ? stageBanner(u) : ''}
   <section class="card room-card">
     <div class="bubble">${bubble}</div>
     ${roomHTML(u, p, pop)}
-    ${owned.length ? '' : '<p class="room-empty">상점에서 물건을 사면 냥이 방에 놓이고, 손님이 놀러 와요</p>'}
+    ${owned.length ? roomEditBar(u) : '<p class="room-empty">상점에서 물건을 사면 냥이 방에 놓이고, 손님이 놀러 와요</p>'}
   </section>
   ${todayCard(u)}
   ${progressCard(u, p)}
@@ -598,7 +622,7 @@ function progressCard(u, p) {
 function activeBanner(u) {
   const ex = exById(u.active.type);
   return `<button class="active-banner" data-nav="exercise">
-    <span><i class="pulse" aria-hidden="true"></i>${ex.name} 중 · <span class="num" data-live="clock">${fmtClock(elapsed(u))}</span></span>
+    <span><i class="pulse${u.active.pausedAt ? ' paused' : ''}" aria-hidden="true"></i>${ex.name} ${u.active.pausedAt ? '일시정지' : '중'} · <span class="num" data-live="clock">${fmtClock(elapsed(u))}</span></span>
     <span>이어서 보기 ›</span>
   </button>`;
 }
@@ -608,20 +632,21 @@ function activeBanner(u) {
    --------------------------------------------------------- */
 function viewExercise(u) {
   if (u.active) return viewTimer(u);
-  const m = coinMultiplier(u);
+  const m = coinMultiplier(u), xm = expMultiplier(u);
   return `
   ${appBar(u)}
   <header class="page-head">
-    <div><h2>운동하기</h2><p>운동한 칼로리만큼 코인을 받아요 · 1kcal = 1코인</p></div>
+    <div><h2>운동하기</h2><p>1kcal = 1코인 · 운동 1분 = 경험치 ${EXP_PER_MIN}</p></div>
   </header>
-  ${m.parts.length ? `<p class="bonus-line">✨ 지금 코인 보너스 <b class="num">×${m.mult.toFixed(2)}</b> <span class="muted">(${m.parts.join(' · ')})</span></p>` : ''}
+  ${m.parts.length ? `<p class="bonus-line">✨ 지금 보너스 코인 <b class="num">×${m.mult.toFixed(2)}</b>${xm.mult > 1 ? ` · 경험치 <b class="num">×${xm.mult.toFixed(2)}</b>` : ''} <span class="muted">(${m.parts.join(' · ')})</span></p>` : ''}
+  ${stageEntryCard(u)}
   <div class="ex-grid">
     ${EXERCISES.map(ex => `
       <button class="card ex-card" data-action="start-ex" data-ex="${ex.id}">
         <span class="ex-icon tone-${ex.id}${asset(ASSETS.exercise[ex.id]) ? ' has-art' : ''}">${exArt(ex)}</span>
         <span class="ex-name">${ex.name}</span>
         <span class="ex-kcal">시간당 ${ex.kcalPerHour}kcal</span>
-        <span class="ex-coin">10분 ≈ ${Math.floor(ex.kcalPerHour / 6)}코인</span>
+        <span class="ex-coin">10분 ≈ ${Math.floor(ex.kcalPerHour / 6)}코인 · 경험치 ${EXP_PER_MIN * 10}</span>
       </button>`).join('')}
   </div>
   <section class="card">
@@ -638,18 +663,23 @@ function viewTimer(u) {
   const runner = exImg
     ? `<img src="${exImg}" alt="${ex.name} 중인 고양이">`
     : `<i class="speed"></i><i class="speed"></i><i class="speed"></i>${catSVG(progressOf(u).stage, { sweat: true, skin: equippedSkin(u), label: `${ex.name} 중인 고양이` })}`;
+  const paused = !!u.active.pausedAt;
   return `
-  <section class="timer-screen">
-    <p class="timer-label tone-${ex.id}">${ex.emoji} ${ex.name} 중</p>
+  <section class="timer-screen${paused ? ' is-paused' : ''}">
+    <p class="timer-label tone-${ex.id}">${ex.emoji} ${ex.name} ${paused ? '일시정지 중' : '중'}</p>
     <div class="runner">${runner}</div>
     <div class="clock" data-live="clock" role="timer" aria-label="운동 시간">${fmtClock(sec)}</div>
     <div class="timer-stats">
       <div class="stat"><span>소모 칼로리</span><b class="num"><span data-live="kcal">${kcal.toFixed(1)}</span><small> kcal</small></b></div>
       <div class="stat hl"><span>받을 코인</span><b class="num" data-live="coins">${fmtInt(kcal * coinMultiplier(u).mult)}</b></div>
+      <div class="stat xp"><span>받을 경험치</span><b class="num" data-live="exp">${fmtInt(workoutExp(u, Math.min(sec, MAX_WORKOUT_SEC)))}</b></div>
     </div>
-    <button class="btn btn-primary btn-lg btn-block" data-action="stop-ex">운동 끝내기</button>
+    <div class="timer-btns">
+      ${paused ? '<button class="btn btn-secondary btn-lg" data-action="resume-ex">▶ 다시 시작</button>' : '<button class="btn btn-ghost btn-lg" data-action="pause-ex">⏸ 일시정지</button>'}
+      <button class="btn btn-primary btn-lg" data-action="stop-ex">운동 끝내기</button>
+    </div>
     <button class="btn btn-text" data-action="cancel-ex">기록하지 않고 취소</button>
-    <p class="timer-note">다른 탭으로 가거나 창을 닫아도 시간은 계속 흘러가요. 한 번에 최대 3시간까지 인정돼요.</p>
+    <p class="timer-note">${paused ? '쉬는 동안은 시간이 멈춰 있어요. 다시 시작하면 이어서 재요.' : '다른 탭으로 가거나 창을 닫아도 시간은 계속 흘러가요. 한 번에 최대 3시간까지 인정돼요.'}</p>
   </section>`;
 }
 
@@ -713,15 +743,29 @@ function viewMe(u) {
   const lost = u.startWeight - u.currentWeight;
   const days = Math.floor((now() - u.createdAt) / 86400000) + 1;
   const bmi = u.settings.bmiMode === 'number' ? bmiOf(u) : null;
+  const L = levelInfo(u.exp);
   return `
   ${subHead('내 정보', '')}
   <section class="card profile">
     <div class="avatar">${catAvatar(p.stage)}</div>
-    <div>
+    <div class="p-info">
       <div class="p-name">${esc(u.id)}${u.isDemo ? ' <span class="small muted">(체험 계정)</span>' : ''}</div>
       <div class="p-sub">${fmtDateLong(u.createdAt)} 시작 · ${days}일째</div>
       <span class="stage-chip">${STAGES[p.stage].name} · ${p.achieved.toFixed(1)}%</span>
+      <span class="stage-chip lv">${L.title.badge} Lv.${L.level} ${L.title.name}</span>
     </div>
+  </section>
+  <section class="card level-card">
+    <div class="card-head"><h3>레벨</h3><span class="small muted num">경험치 ${fmtInt(L.cur)} / ${fmtInt(L.need)}</span></div>
+    ${progressBar(L.cur, L.need, '다음 레벨까지 경험치')}
+    <p class="small muted lv-next">다음 레벨 보상: ${rewardText(LEVEL_REWARD(L.level + 1))}${L.next ? ` · Lv.${L.next.lv}에 칭호 ${L.next.badge} ${L.next.name}` : ''}</p>
+    <details class="table-toggle"><summary>경험치 얻는 법</summary>
+      <table class="data-table"><tbody>
+        <tr><td>운동</td><td>1분에 ${EXP_PER_MIN} (스킨 등급 보너스가 붙어요)</td></tr>
+        ${Object.values(EXP_ACTIONS).map(a => `<tr><td>${a.name}</td><td>${a.exp}${a.perDay ? ` · 하루 ${a.perDay}번까지` : ' · 받을 때마다'}</td></tr>`).join('')}
+      </tbody></table>
+    </details>
+    <div class="title-row" aria-label="칭호">${TITLES.map(t => `<span class="title-cell${L.level >= t.lv ? ' got' : ''}${L.title === t ? ' on' : ''}"><i aria-hidden="true">${L.level >= t.lv ? t.badge : '🔒'}</i><b>${t.name}</b><span class="num">Lv.${t.lv}</span></span>`).join('')}</div>
   </section>
   <div class="stat-grid">
     <div class="tile"><span>현재 체중</span><b class="num">${fmtKg(u.currentWeight)}<small>kg</small></b></div>
@@ -770,10 +814,15 @@ function viewMe(u) {
 
 function weightTable(u) {
   const rows = u.weightLog.slice().reverse();
-  return `<details class="table-toggle"><summary>표로 보기 (${rows.length}개)</summary>
-    <table class="data-table"><thead><tr><th>날짜</th><th>체중</th></tr></thead>
-    <tbody>${rows.map(d => `<tr><td>${fmtDateTime(d.t)}</td><td>${fmtKg(d.w)}kg</td></tr>`).join('')}</tbody></table>
+  return `<details class="table-toggle"${state.weightOpen ? ' open' : ''} data-weight-table><summary>표로 보기 · 고치기 (${rows.length}개)</summary>
+    <table class="data-table weight-table"><thead><tr><th>날짜</th><th>체중</th><th><span class="sr-only">고치기</span></th></tr></thead>
+    <tbody>${rows.map(d => `<tr><td>${fmtDateTime(d.t)}</td><td>${fmtKg(d.w)}kg</td><td><button class="icon-btn edit" data-action="weight-edit" data-t="${d.t}" aria-label="${fmtDateTime(d.t)} ${fmtKg(d.w)}kg 기록 고치기">✎</button></td></tr>`).join('')}</tbody></table>
   </details>`;
+}
+/* 체중 기록을 고치거나 지운 뒤: 시간순으로 정렬하고, 마지막 기록을 지금 체중으로 써요 */
+function syncWeight(u) {
+  u.weightLog.sort((a, b) => a.t - b.t);
+  if (u.weightLog.length) u.currentWeight = u.weightLog[u.weightLog.length - 1].w;
 }
 
 /* 체중 변화 선 그래프: 실제 픽셀 폭으로 그려서 글자가 작아지지 않게 해요 */
@@ -885,13 +934,30 @@ function openModal(html) {
   const root = document.getElementById('modal-root');
   if (!root.childElementCount) lastFocus = document.activeElement;
   root.innerHTML = `<div class="modal-backdrop" data-action="backdrop"><div class="modal" role="dialog" aria-modal="true">${html}</div></div>`;
-  const target = root.querySelector('input') || root.querySelector('.btn-primary') || root.querySelector('button');
+  const title = root.querySelector('.modal h3');
+  if (title) { title.id = 'modal-title'; root.querySelector('.modal').setAttribute('aria-labelledby', 'modal-title'); }
+  document.getElementById('app').inert = true; // 창이 열려 있는 동안 뒤 화면은 누르거나 Tab 으로 갈 수 없어요
+  const target = root.querySelector('input:not([type="hidden"]):not([hidden])') || root.querySelector('.btn-primary:not(:disabled)') || root.querySelector('button:not(:disabled)');
   if (target) { target.focus(); if (target.select) target.select(); }
+}
+/* 창 안에서만 Tab 이 돌게 해요 (inert 를 모르는 브라우저를 위해) */
+function trapModalTab(e) {
+  const modal = document.querySelector('#modal-root .modal');
+  if (!modal || e.key !== 'Tab') return;
+  const list = [...modal.querySelectorAll('button, [href], input, select, textarea, label[tabindex], [tabindex]:not([tabindex="-1"])')]
+    .filter(el => !el.disabled && !el.hidden && el.type !== 'hidden' && el.offsetParent !== null);
+  if (!list.length) return;
+  const first = list[0], last = list[list.length - 1];
+  if (!modal.contains(document.activeElement)) { e.preventDefault(); first.focus(); }
+  else if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+  else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
 }
 function closeModal() {
   document.getElementById('modal-root').innerHTML = '';
+  document.getElementById('app').inert = tour.i >= 0;
   modalOk = null;
   if (lastFocus && document.contains(lastFocus)) lastFocus.focus();
+  if (state.levelUps.length) setTimeout(showLevelUps, 250);
 }
 function confirmModal({ art = '', title, text, ok = '확인', okClass = 'btn-primary', cancel = '취소', onOk }) {
   modalOk = onOk;
@@ -996,9 +1062,55 @@ const actions = {
       </form>`);
   },
 
+  'pause-ex': () => {
+    const u = me();
+    if (!u || !u.active || u.active.pausedAt) return;
+    u.active.pausedAt = Date.now();
+    saveDB(); render(); Sound.play('tick');
+  },
+  'resume-ex': () => {
+    const u = me();
+    if (!u || !u.active || !u.active.pausedAt) return;
+    u.active.pausedMs = (u.active.pausedMs || 0) + (Date.now() - u.active.pausedAt);
+    u.active.pausedAt = null;
+    saveDB(); render(); Sound.play('ok');
+  },
+
+  'weight-edit': el => {
+    const u = me(), t = Number(el.dataset.t), d = u.weightLog.find(x => x.t === t);
+    if (!d) return;
+    state.weightOpen = true;
+    openModal(`
+      <div class="modal-art">✎</div>
+      <h3>체중 기록 고치기</h3>
+      <form data-form="weight-edit" novalidate>
+        <input type="hidden" name="t" value="${t}">
+        <div class="field-row">
+          <label class="field"><span>날짜</span><input name="day" type="date" value="${dayKey(t)}" max="${dayKey()}"></label>
+          <label class="field"><span>몸무게</span><div class="input-unit"><input name="w" type="number" inputmode="decimal" step="0.1" min="20" max="300" value="${fmtKg(d.w)}"></div></label>
+        </div>
+        <p class="form-error" hidden></p>
+        <div class="modal-actions two">
+          <button type="button" class="btn btn-danger" data-action="weight-del" data-t="${t}"${u.weightLog.length < 2 ? ' disabled title="기록이 하나뿐이라 지울 수 없어요"' : ''}>지우기</button>
+          <button type="submit" class="btn btn-primary">저장하기</button>
+        </div>
+        <button type="button" class="btn btn-text btn-block" data-action="close-modal">취소</button>
+      </form>`);
+  },
+  'weight-del': el => {
+    const u = me(), t = Number(el.dataset.t), d = u.weightLog.find(x => x.t === t);
+    if (!d || u.weightLog.length < 2) return;
+    confirmModal({
+      art: '🗑️', title: '이 체중 기록을 지울까요?', text: `${fmtDateTime(t)} · ${fmtKg(d.w)}kg 기록을 지워요. 되돌릴 수 없어요.`,
+      ok: '지우기', okClass: 'btn-danger', cancel: '그만두기',
+      onOk: () => { u.weightLog = u.weightLog.filter(x => x.t !== t); syncWeight(u); saveDB(); render(); toast('체중 기록을 지웠어요'); },
+    });
+  },
+
   'start-ex': el => {
     const u = me();
     if (!u || u.active) return;
+    if (u.stageRun) { toast('진행 중인 스테이지를 먼저 끝내 주세요'); go('stagerun'); return; }
     u.active = { type: el.dataset.ex, startedAt: Date.now() };
     saveDB();
     render();
@@ -1013,10 +1125,12 @@ const actions = {
     const kcal = kcalOf(ex, sec);
     const bonus = coinMultiplier(u); // 시즌 패스 ×1.2, 스킨 등급 보너스
     const coins = Math.floor(kcal * bonus.mult);
+    const exp = workoutExp(u, sec);
     const t = now();
     u.active = null;
-    if (sec > 0) u.workouts.push({ t, type: ex.id, sec, kcal: round1(kcal), coins });
+    if (sec > 0) u.workouts.push({ t, type: ex.id, sec, kcal: round1(kcal), coins, exp });
     u.coins += coins;
+    gainExp(u, exp);
     saveDB();
     render();
     bumpCoin();
@@ -1033,6 +1147,7 @@ const actions = {
         <div class="stat"><span>운동 시간</span><b class="num">${fmtClock(sec)}</b></div>
         <div class="stat"><span>소모 칼로리</span><b class="num">${kcal.toFixed(1)}</b></div>
         <div class="stat hl"><span>받은 코인</span><b class="num">+${fmtInt(coins)}</b></div>
+        <div class="stat xp"><span>경험치</span><b class="num">+${fmtInt(exp)}</b></div>
       </div>
       ${bonus.parts.length && coins > 0 ? `<p class="small bonus-note">✨ 코인 보너스 ×${bonus.mult.toFixed(2)} (${bonus.parts.join(' · ')})</p>` : ''}
       <p class="small">지방으로 치면 약 ${Math.round((kcal / KCAL_PER_KG) * 1000)}g을 태운 셈이에요 (7,700kcal ≈ 1kg).${raw > MAX_WORKOUT_SEC ? '<br>3시간이 넘어서 3시간까지만 인정했어요.' : ''}</p>
@@ -1161,6 +1276,7 @@ const forms = {
     saveDB();
     toast('가입을 축하해요! 오늘부터 같이 운동하자냥 🐾');
     go('home');
+    setTimeout(startTour, 500);
   },
 
   weight(f) {
@@ -1178,6 +1294,23 @@ const forms = {
     else if (after < before) { confetti(30); toast(`몸이 가벼워졌다냥! '${STAGES[after].name}' 단계가 됐어요`); }
     else if (after > before) toast('조금 늘었지만 괜찮다냥. 다시 힘내자냥!');
     else toast('체중을 기록했어요.');
+  },
+
+  'weight-edit'(f) {
+    const u = me(), t = Number(f.elements.t.value), d = u.weightLog.find(x => x.t === t);
+    if (!d) return closeModal();
+    const w = round1(parseFloat(f.elements.w.value));
+    if (!validWeight(w)) return showError(f, '몸무게는 20~300kg 사이 숫자로 입력해 주세요.');
+    const day = f.elements.day.value;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return showError(f, '날짜를 골라 주세요.');
+    if (day > dayKey()) return showError(f, '앞으로 올 날짜로는 기록할 수 없어요.');
+    // 날짜만 바꾸고 시각은 그대로 둬요. 같은 시각 기록이 있으면 1ms 밀어요.
+    let nt = parseDay(day) + (t - parseDay(dayKey(t)));
+    while (nt !== t && u.weightLog.some(x => x.t === nt)) nt++;
+    d.t = nt; d.w = w;
+    syncWeight(u);
+    saveDB(); closeModal(); render();
+    toast('체중 기록을 고쳤어요');
   },
 
   goal(f) {
@@ -1223,6 +1356,7 @@ document.addEventListener('change', e => {
 });
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && document.getElementById('modal-root').childElementCount) closeModal();
+  trapModalTab(e);
   // 버튼처럼 보이는 파일 선택 칸(label)은 키보드로도 열 수 있게
   const lab = e.target.closest && e.target.closest('label[role="button"]');
   if (lab && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); const inp = lab.querySelector('input[type="file"]'); if (inp) inp.click(); }
@@ -1235,6 +1369,15 @@ document.addEventListener('visibilitychange', () => {
 });
 setInterval(checkReminder, 30000);
 
+// 예전 체험 계정으로 로그인된 채라면, 시작할 때 새 체험 계정으로 바꿔요
+if (db.session === DEMO_ID && db.users[DEMO_ID] && db.users[DEMO_ID].demoV !== DEMO_VERSION) {
+  db.users[DEMO_ID] = makeDemoUser();
+  saveDB();
+  setTimeout(() => toast('체험 계정을 새 내용으로 바꿨어요'), 1800);
+}
+
+applyTheme(); // 다크 모드 (features.js F31)
 runLoader();
 probeAssets();
 route();
+registerSW(); // PWA (features.js F26)

@@ -3,8 +3,14 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="color-scheme" content="light">
+  <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#FFF6EC">
+  <!-- PWA: 휴대폰 홈 화면에 설치하고 오프라인에서도 열려요 (sw.js) -->
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="assets/pixel/icon-192.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="트윈핏">
   <title>트윈핏 Twinfit · 나를 닮아 가는 운동 친구</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🐱</text></svg>">
 
@@ -14,7 +20,7 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jua&display=swap">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=ad9268f">
 </head>
 <body>
   <div id="app">
@@ -33,8 +39,9 @@
 
   <noscript>트윈핏은 자바스크립트가 켜져 있어야 동작해요.</noscript>
   <!-- 순서가 중요해요: 기획 데이터 → 기능 → 앱 본체(시작) -->
-  <script src="catalog.js"></script>
-  <script src="features.js"></script>
-  <script src="app.js"></script>
+  <script src="catalog.js?v=ad9268f"></script>
+  <script src="features.js?v=ad9268f"></script>
+  <script src="stage.js?v=ad9268f"></script>
+  <script src="app.js?v=ad9268f"></script>
 </body>
 </html>
