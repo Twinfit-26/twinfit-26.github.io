@@ -30,6 +30,9 @@ const ITEMS = [
   { id: 'milk', en: 'Milk', name: '고양이 우유', price: 200, emoji: '🥛', slot: 'floor-right', desc: '운동 끝나고 마시는 시원한 한 잔' },
   { id: 'ball', en: 'Ball', name: '털실 공',     price: 100, emoji: '🧶', slot: 'floor-left',  desc: '굴리고 쫓고, 냥이의 첫 운동기구' },
   { id: 'gold', en: 'Gold', name: '금메달',      price: 50,  emoji: '🥇', slot: 'wall',        desc: '열심히 한 냥이에게 주는 메달' },
+  // 9번 방꾸미기로 추가한 가구 [임시 가격]. 손님 도감(25번)에 놀러 올 손님과 이어져요.
+  { id: 'plant', en: 'Plant', name: '초록 화분', price: 120, emoji: '🪴', slot: 'sill',        desc: '창가에 두면 참새가 쉬어 가요' },
+  { id: 'frame', en: 'Frame', name: '그림 액자', price: 250, emoji: '🖼️', slot: 'wall2',       desc: '헬냥이가 그린(?) 자화상' },
 ];
 
 // 원작 Cat 모듈의 6단계 (남은 비율 ≤0, ≤10, ≤30, ≤60, ≤90, >90)
@@ -89,35 +92,40 @@ function normalizeUser(u) {
   u.workouts = u.workouts || [];
   u.coins = u.coins || 0;
   if (u.active === undefined) u.active = null;
+  normalizeExtra(u); // features.js: 재화·스킨·퀘스트·기록 등 새 칸
 }
 const me = () => (db.session && db.users[db.session]) || null;
 
 function newUser(id, pwHash, start, target) {
-  const now = Date.now();
-  return {
-    id, pwHash, createdAt: now,
+  const t = now();
+  const u = {
+    id, pwHash, createdAt: t,
     startWeight: start, targetWeight: target, currentWeight: start,
     coins: 0, inventory: {},
-    weightLog: [{ t: now, w: start }],
+    weightLog: [{ t, w: start }],
     workouts: [], active: null,
   };
+  normalizeExtra(u);
+  return u;
 }
 
+const DEMO_VERSION = 2; // 체험 계정 내용이 바뀌면 올려요. 예전 체험 계정은 새로 만들어요.
 function makeDemoUser() {
-  const day = 86400000, now = Date.now();
+  const day = 86400000, t = now();
   const weights = [80, 79.2, 78.6, 77.5, 76.9, 75.8, 74.9, 73.6, 72.5, 71.2];
   const u = newUser(DEMO_ID, null, 80, 60);
   u.isDemo = true;
-  u.weightLog = weights.map((w, i) => ({ t: now - (weights.length - 1 - i) * 3 * day, w }));
+  u.weightLog = weights.map((w, i) => ({ t: t - (weights.length - 1 - i) * 3 * day, w }));
   u.createdAt = u.weightLog[0].t;
   u.currentWeight = weights[weights.length - 1];
-  u.coins = 350;
+  u.coins = 1350;
   u.inventory = { ball: 1, gold: 2 };
   u.workouts = [
-    { t: now - 3 * day, type: 'walk',    sec: 2400, kcal: 144, coins: 144 },
-    { t: now - 2 * day, type: 'hike',    sec: 3600, kcal: 600, coins: 600 },
-    { t: now - day,     type: 'pilates', sec: 1800, kcal: 200, coins: 200 },
+    { t: t - 3 * day, type: 'walk',    sec: 2400, kcal: 144, coins: 144 },
+    { t: t - 2 * day, type: 'hike',    sec: 3600, kcal: 600, coins: 600 },
+    { t: t - day,     type: 'pilates', sec: 1800, kcal: 200, coins: 200 },
   ];
+  seedDemoExtra(u);
   return u;
 }
 
@@ -192,15 +200,17 @@ const assetAlpha = new Set();  // 배경이 투명한 이미지 (흰 배경 지�
 const asset = base => assetURL.get(base) || null;
 function probeAssets() {
   const all = [...ASSETS.cat, ...Object.values(ASSETS.exercise), ...Object.values(ASSETS.item), ASSETS.logo];
+  loadState.total = all.length; // 로딩창 진행률 (features.js)
   all.forEach(base => tryLoadAsset(base, 0));
 }
 function tryLoadAsset(base, i) {
-  if (i >= ASSET_EXTS.length) return;
+  if (i >= ASSET_EXTS.length) { loadState.done++; return; }
   const url = `${base}.${ASSET_EXTS[i]}`;
   const img = new Image();
   img.onload = () => {
     assetURL.set(base, url);
     if (hasTransparentCorner(img)) assetAlpha.add(base);
+    loadState.done++;
     scheduleRerender();
   };
   img.onerror = () => tryLoadAsset(base, i + 1);
@@ -223,20 +233,23 @@ function scheduleRerender() {
   rerenderQueued = true;
   setTimeout(() => {
     rerenderQueued = false;
-    const typing = document.activeElement && document.activeElement.tagName === 'INPUT';
+    const typing = document.activeElement && ['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName);
     const modalOpen = document.getElementById('modal-root').childElementCount > 0;
     if (!typing && !modalOpen) render();
   }, 120);
 }
 
-function catArt(stage, opts) {
-  const src = asset(ASSETS.cat[stage]);
-  return src ? `<img src="${src}" alt="${STAGES[stage].name} 고양이">` : catSVG(stage, opts);
+// 기본 스킨일 때만 직접 넣은 이미지를 써요. 다른 스킨은 코드로 그린 그림이에요.
+function catArt(stage, opts = {}) {
+  const skin = opts.skin || (me() ? equippedSkin(me()) : null);
+  const src = (!skin || skin.id === 'basic') ? asset(ASSETS.cat[stage]) : null;
+  return src ? `<img src="${src}" alt="${STAGES[stage].name} 고양이">` : catSVG(stage, { ...opts, skin });
 }
-// 내 정보의 동그란 프로필: 이미지가 있으면 얼굴 쪽을 확대해서 보여줘요
+// 동그란 프로필: 이미지가 있으면 얼굴 쪽을 확대해서 보여줘요
 function catAvatar(stage) {
-  const src = asset(ASSETS.cat[stage]);
-  return src ? `<img class="avatar-img" src="${src}" alt="">` : catSVG(stage, { crop: true });
+  const skin = me() ? equippedSkin(me()) : null;
+  const src = (!skin || skin.id === 'basic') ? asset(ASSETS.cat[stage]) : null;
+  return src ? `<img class="avatar-img" src="${src}" alt="">` : catSVG(stage, { crop: true, skin });
 }
 function exArt(ex) {
   const src = asset(ASSETS.exercise[ex.id]);
@@ -248,9 +261,14 @@ function itemArt(it) {
 }
 
 let svgSeq = 0;
-/** 원작 아스키 고양이(A____A, ・ㅅ・, っ ｃ, U￣￣U)를 SVG로 옮긴 그림. 단계가 오를수록 배가 빵빵해져요. */
+/** 원작 아스키 고양이(A____A, ・ㅅ・, っ ｃ, U￣￣U)를 SVG로 옮긴 그림. 단계가 오를수록 배가 빵빵해져요.
+ *  opts.skin 이 있으면 그 스킨의 색·귀·꼬리로 그려요 (catalog.js 의 SKINS). */
 function catSVG(stage, opts = {}) {
-  const C = CAT_COLORS;
+  const skin = opts.skin || null;
+  const C = { ...CAT_COLORS, ...((skin && skin.pal) || {}) };
+  const earType = (skin && skin.ears) || 'cat';
+  const tailType = (skin && skin.tail) || 'cat';
+  const stripes = !(skin && skin.stripes === false);
   const id = 'cat' + (++svgSeq);
   const cx = 140, T = 66, B = 278;
   const W = [86, 86, 104, 126, 150, 176][stage];
@@ -259,26 +277,59 @@ function catSVG(stage, opts = {}) {
   const r = 36, rb = 24 + stage * 3;
   const body = `M${L + r} ${T}H${R - r}Q${R} ${T} ${R} ${T + r}C${R + bulge} ${T + r + 50} ${R + bulge} ${B - rb - 40} ${R} ${B - rb}Q${R} ${B} ${R - rb} ${B}H${L + rb}Q${L} ${B} ${L} ${B - rb}C${L - bulge} ${B - rb - 40} ${L - bulge} ${T + r + 50} ${L} ${T + r}Q${L} ${T} ${L + r} ${T}Z`;
 
-  // 귀 (A____A)
+  // 귀 (A____A). 스킨에 따라 여우·강아지·토끼·동그란 귀로 바뀌어요
   const ew = Math.min(1, W / 116);
+  const earFill = C.earFill || C.body;
+  const pts = a => a.map(p => p.map(n => n.toFixed(1)).join(',')).join(' ');
   const ear = s => {
     const edge = s < 0 ? L : R;
-    const P = [[6, 30], [14, -26], [50, 4]].map(([dx, dy]) => [edge - s * dx * ew, T + dy]);
+    const shape = earType === 'fox' ? [[2, 32], [12, -44], [48, 2]] : [[6, 30], [14, -26], [50, 4]];
+    const P = shape.map(([dx, dy]) => [edge - s * dx * ew, T + dy]);
     const c = [(P[0][0] + P[1][0] + P[2][0]) / 3, (P[0][1] + P[1][1] + P[2][1]) / 3];
     const I = P.map(([x, y]) => [c[0] + (x - c[0]) * 0.52, c[1] + (y - c[1]) * 0.52 + 3]);
-    const pts = a => a.map(p => p.map(n => n.toFixed(1)).join(',')).join(' ');
-    return `<polygon points="${pts(P)}" fill="${C.body}" stroke="${C.line}" stroke-width="4" stroke-linejoin="round"/><polygon points="${pts(I)}" fill="${C.ear}"/>`;
+    return `<polygon points="${pts(P)}" fill="${earFill}" stroke="${C.line}" stroke-width="4" stroke-linejoin="round"/><polygon points="${pts(I)}" fill="${C.ear}"/>`;
   };
+  const earsBack = [-1, 1].map(s => {
+    if (earType === 'rabbit') {
+      const x = cx + s * 24, y = T - 30;
+      return `<g transform="rotate(${s * 9} ${x} ${y + 34})"><ellipse cx="${x}" cy="${y}" rx="14" ry="40" fill="${earFill}" stroke="${C.line}" stroke-width="4"/><ellipse cx="${x}" cy="${y + 4}" rx="6.5" ry="29" fill="${C.ear}"/></g>`;
+    }
+    if (earType === 'round') {
+      const r = 17 * ((skin && skin.earSize) || 1), x = (s < 0 ? L : R) - s * (r * 0.9), y = T + 4;
+      return `<circle cx="${x}" cy="${y}" r="${r}" fill="${earFill}" stroke="${C.line}" stroke-width="4"/><circle cx="${x}" cy="${y + 2}" r="${r * 0.5}" fill="${C.ear}"/>`;
+    }
+    if (earType === 'dog') return '';
+    return ear(s);
+  }).join('');
+  // 강아지 귀는 몸 위에 겹쳐서 늘어뜨려요
+  const earsFront = earType !== 'dog' ? '' : [-1, 1].map(s => {
+    const x = (s < 0 ? L : R) + s * 2, y = T + 34;
+    return `<ellipse cx="${x}" cy="${y}" rx="15" ry="31" transform="rotate(${s * -16} ${x} ${y - 24})" fill="${C.ear}" stroke="${C.line}" stroke-width="4"/>`;
+  }).join('');
 
   // 꼬리
   const tail = `M${R - 8} ${B - 34}C${R + 30 + bulge} ${B - 30} ${R + 40 + bulge} ${B - 86} ${R + 16 + bulge} ${B - 108}`;
+  let tailSVG;
+  if (tailType === 'short' || tailType === 'puff') {
+    const r = tailType === 'puff' ? 17 : 13;
+    tailSVG = `<circle cx="${R + 4 + bulge * 0.6}" cy="${B - 30}" r="${r}" fill="${tailType === 'puff' ? '#fff' : C.body}" stroke="${C.line}" stroke-width="4"/>`;
+  } else if (tailType === 'bushy') {
+    tailSVG = `<path d="${tail}" fill="none" stroke="${C.line}" stroke-width="30" stroke-linecap="round"/><path d="${tail}" fill="none" stroke="${C.body}" stroke-width="22" stroke-linecap="round"/>`
+      + `<circle cx="${R + 16 + bulge}" cy="${B - 106}" r="10" fill="${C.belly}"/>`;
+  } else {
+    tailSVG = `<path d="${tail}" fill="none" stroke="${C.line}" stroke-width="17" stroke-linecap="round"/><path d="${tail}" fill="none" stroke="${C.body}" stroke-width="10" stroke-linecap="round"/>`;
+  }
 
   // 얼굴 (・ㅅ・)
   const ex = 15 + stage * 2.5, ey = T + 46;
   const happy = stage === 0 || opts.happy;
+  const eyePatch = C.eyePatch ? [-1, 1].map(s => `<ellipse cx="${cx + s * ex}" cy="${ey + 1}" rx="10" ry="12.5" transform="rotate(${s * -22} ${cx + s * ex} ${ey + 1})" fill="${C.eyePatch}"/>`).join('') : '';
+  const eyeInk = C.eyePatch ? '#fff' : C.line;
   const eyes = [-1, 1].map(s => happy
-    ? `<path d="M${cx + s * ex - 6} ${ey + 1}Q${cx + s * ex} ${ey - 7} ${cx + s * ex + 6} ${ey + 1}" fill="none" stroke="${C.line}" stroke-width="3.2" stroke-linecap="round"/>`
-    : `<circle cx="${cx + s * ex}" cy="${ey}" r="5.6" fill="${C.line}"/><circle cx="${cx + s * ex - 1.7}" cy="${ey - 2}" r="1.8" fill="#fff"/>`).join('');
+    ? `<path d="M${cx + s * ex - 6} ${ey + 1}Q${cx + s * ex} ${ey - 7} ${cx + s * ex + 6} ${ey + 1}" fill="none" stroke="${eyeInk}" stroke-width="3.2" stroke-linecap="round"/>`
+    : `${C.eyePatch ? `<circle cx="${cx + s * ex}" cy="${ey}" r="6.8" fill="#fff"/>` : ''}<circle cx="${cx + s * ex}" cy="${ey}" r="5.6" fill="${C.line}"/><circle cx="${cx + s * ex - 1.7}" cy="${ey - 2}" r="1.8" fill="#fff"/>`).join('');
+  const patches = C.patch
+    ? `<ellipse cx="${L + W * 0.22}" cy="${T + 30}" rx="${W * 0.3}" ry="34" fill="${C.patch}"/><ellipse cx="${R - W * 0.12}" cy="${B - 64}" rx="${W * 0.24}" ry="30" fill="${C.patch2 || C.patch}"/>` : '';
   const blush = [-1, 1].map(s => `<ellipse cx="${cx + s * (ex + 13)}" cy="${ey + 13}" rx="8" ry="5" fill="${C.blush}" opacity=".45"/>`).join('');
   const whiskers = [-1, 1].map(s => {
     const x = cx + s * (ex + 20);
@@ -289,9 +340,10 @@ function catSVG(stage, opts = {}) {
 
   // 앞발 (っ ｃ) 과 뒷발 (U￣￣U)
   const py = T + 98, px = W * 0.2 + 2;
-  const paws = [-1, 1].map(s => `<ellipse cx="${cx + s * px}" cy="${py}" rx="12.5" ry="10" fill="${C.body}" stroke="${C.line}" stroke-width="3.5"/><path d="M${cx + s * px - 3} ${py + 3}v4.5M${cx + s * px + 3} ${py + 3}v4.5" stroke="${C.line}" stroke-width="2" stroke-linecap="round"/>`).join('');
+  const pawFill = C.paw || C.body, pawInk = C.paw ? 'rgba(255,255,255,.5)' : C.line;
+  const paws = [-1, 1].map(s => `<ellipse cx="${cx + s * px}" cy="${py}" rx="12.5" ry="10" fill="${pawFill}" stroke="${C.line}" stroke-width="3.5"/><path d="M${cx + s * px - 3} ${py + 3}v4.5M${cx + s * px + 3} ${py + 3}v4.5" stroke="${pawInk}" stroke-width="2" stroke-linecap="round"/>`).join('');
   const fx = W * 0.25;
-  const feet = [-1, 1].map(s => `<ellipse cx="${cx + s * fx}" cy="${B - 1}" rx="15" ry="9" fill="${C.body}" stroke="${C.line}" stroke-width="3.5"/><path d="M${cx + s * fx - 4} ${B - 5}v5M${cx + s * fx + 4} ${B - 5}v5" stroke="${C.line}" stroke-width="2" stroke-linecap="round"/>`).join('');
+  const feet = [-1, 1].map(s => `<ellipse cx="${cx + s * fx}" cy="${B - 1}" rx="15" ry="9" fill="${pawFill}" stroke="${C.line}" stroke-width="3.5"/><path d="M${cx + s * fx - 4} ${B - 5}v5M${cx + s * fx + 4} ${B - 5}v5" stroke="${pawInk}" stroke-width="2" stroke-linecap="round"/>`).join('');
 
   // 소품
   const band = (stage === 0 || opts.band)
@@ -312,18 +364,19 @@ function catSVG(stage, opts = {}) {
   return `<svg class="cat-svg" viewBox="${vb}" role="img" aria-label="${esc(label)}">
     <defs><clipPath id="${id}-clip"><path d="${body}"/></clipPath></defs>
     <ellipse cx="${cx}" cy="${B + 6}" rx="${W * 0.58 + bulge}" ry="8" fill="rgba(91,58,41,.13)"/>
-    <path d="${tail}" fill="none" stroke="${C.line}" stroke-width="17" stroke-linecap="round"/>
-    <path d="${tail}" fill="none" stroke="${C.body}" stroke-width="10" stroke-linecap="round"/>
-    ${ear(-1)}${ear(1)}
+    ${tailSVG}
+    ${earsBack}
     <path d="${body}" fill="${C.body}"/>
     <g clip-path="url(#${id}-clip)">
+      ${patches}
       <ellipse cx="${cx}" cy="${B - 74}" rx="${W * 0.31 + bulge * 0.6}" ry="${60 + stage * 3}" fill="${C.belly}"/>
-      <path d="M${cx - 10} ${T + 6}v10M${cx} ${T + 4}v14M${cx + 10} ${T + 6}v10" stroke="${C.stripe}" stroke-width="4.5" stroke-linecap="round"/>
-      <path d="M${L - bulge - 2} ${T + 128}h${16 + bulge}M${L - bulge - 2} ${T + 144}h${11 + bulge}M${R + bulge + 2} ${T + 128}h${-16 - bulge}M${R + bulge + 2} ${T + 144}h${-11 - bulge}" stroke="${C.stripe}" stroke-width="4.5" stroke-linecap="round"/>
+      ${stripes ? `<path d="M${cx - 10} ${T + 6}v10M${cx} ${T + 4}v14M${cx + 10} ${T + 6}v10" stroke="${C.stripe}" stroke-width="4.5" stroke-linecap="round"/>
+      <path d="M${L - bulge - 2} ${T + 128}h${16 + bulge}M${L - bulge - 2} ${T + 144}h${11 + bulge}M${R + bulge + 2} ${T + 128}h${-16 - bulge}M${R + bulge + 2} ${T + 144}h${-11 - bulge}" stroke="${C.stripe}" stroke-width="4.5" stroke-linecap="round"/>` : ''}
       ${band}
     </g>
     <path d="${body}" fill="none" stroke="${C.line}" stroke-width="4" stroke-linejoin="round"/>
-    ${eyes}${blush}${whiskers}${nose}${mouth}
+    ${earsFront}
+    ${eyePatch}${eyes}${blush}${whiskers}${nose}${mouth}
     ${dumbbell}${paws}${feet}
     ${sparkles}${sweat}
   </svg>`;
@@ -334,19 +387,29 @@ const ICON = {
   exercise: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 7v10M17.5 7v10M3.5 9.5v5M20.5 9.5v5M6.5 12h11"/></svg>',
   store: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8h14l-1.3 12H6.3L5 8Z"/><path d="M9 10V7a3 3 0 0 1 6 0v3"/></svg>',
   me: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20c1.4-3.7 4.3-5.4 7.5-5.4s6.1 1.7 7.5 5.4"/></svg>',
+  record: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.5h9l3 3V20.5H6z"/><path d="M9 10h6M9 13.5h6M9 17h3.5"/></svg>',
+  dream: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 14.5A7.5 7.5 0 0 1 9.5 4.5a7.5 7.5 0 1 0 10 10Z"/><path d="M16 4.5h3l-3 3.5h3"/></svg>',
 };
+ICON.shop = ICON.store;
 const coinIcon = () => '<span class="coin-icon" aria-hidden="true">냥</span>';
-const coinBadge = n => `<span class="coin-badge" aria-label="보유 코인 ${fmtInt(n)}개">${coinIcon()}<span class="num">${fmtInt(n)}</span></span>`;
 
 /* ---------------------------------------------------------
    6. 화면 전환
    --------------------------------------------------------- */
-const state = { view: 'auth', prevView: null, authTab: 'login', lastStage: null };
+const state = { view: 'auth', prevView: null, authTab: 'login', lastStage: null, dreamTab: 'gacha', shopTab: 'coin', pendingPhoto: null };
 let tickTimer = null;
-const VIEWS = ['home', 'exercise', 'store', 'me'];
+// 하단 탭 5개 + 탭이 없는 하위 화면
+const TABS = [['home', '홈'], ['exercise', '운동'], ['record', '기록'], ['dream', '꿈'], ['shop', '상점']];
+const SUB_VIEWS = { me: 'home', quest: 'home', walk: 'home', dex: 'home', settings: 'home' };
+const VIEWS = [...TABS.map(t => t[0]), ...Object.keys(SUB_VIEWS)];
+const VIEW_FN = {
+  home: viewHome, exercise: viewExercise, record: viewRecord, dream: viewDream, shop: viewShop,
+  me: viewMe, quest: viewQuest, walk: viewWalk, dex: viewDex, settings: viewSettings,
+};
 
 function route() {
-  const hash = location.hash.replace('#', '');
+  let hash = location.hash.replace('#', '');
+  if (hash === 'store') hash = 'shop'; // 예전 주소
   state.view = me() ? (VIEWS.includes(hash) ? hash : 'home') : 'auth';
   render();
 }
@@ -361,12 +424,9 @@ function render() {
   tickTimer = null;
   const u = me();
   if (!u) state.view = 'auth';
+  if (u) syncDay(u);
   const el = document.getElementById('view');
-  el.innerHTML = !u ? viewAuth()
-    : state.view === 'exercise' ? viewExercise(u)
-    : state.view === 'store' ? viewStore(u)
-    : state.view === 'me' ? viewMe(u)
-    : viewHome(u);
+  el.innerHTML = !u ? viewAuth() : (VIEW_FN[state.view] || viewHome)(u);
   el.classList.toggle('no-tabbar', !u);
   if (state.prevView !== state.view) {
     el.style.animation = 'none'; void el.offsetHeight; el.style.animation = '';
@@ -381,25 +441,39 @@ function renderTabbar(u) {
   const bar = document.getElementById('tabbar');
   if (!u) { bar.hidden = true; return; }
   bar.hidden = false;
-  const tabs = [['home', '홈'], ['exercise', '운동'], ['store', '스토어'], ['me', '내 정보']];
-  bar.innerHTML = tabs.map(([v, label]) => {
-    const on = state.view === v;
-    const live = v === 'exercise' && u.active ? '<i class="dot-live" aria-label="운동 중"></i>' : '';
-    return `<button class="tab${on ? ' on' : ''}" data-nav="${v}"${on ? ' aria-current="page"' : ''}>${ICON[v]}<span>${label}</span>${live}</button>`;
+  const cur = SUB_VIEWS[state.view] || state.view;
+  const claim = claimableCount(u) > 0 || !attendedToday(u) || walkState(u) === 'back';
+  bar.innerHTML = TABS.map(([v, label]) => {
+    const on = cur === v;
+    const live = v === 'exercise' && u.active ? '<i class="dot-live" aria-label="운동 중"></i>'
+      : v === 'home' && claim ? '<i class="dot-new" aria-label="받을 보상 있음"></i>' : '';
+    return `<button class="tab${on ? ' on' : ''}" data-nav="${v}"${state.view === v ? ' aria-current="page"' : ''}>${ICON[v]}<span>${label}</span>${live}</button>`;
   }).join('');
 }
 
 function afterRender(u) {
   if (!u) return;
-  if (u.active && (state.view === 'home' || state.view === 'exercise')) {
+  const walking = u.walk && !walkDone(u);
+  if ((u.active && (state.view === 'home' || state.view === 'exercise')) || (walking && (state.view === 'home' || state.view === 'walk'))) {
     tickTimer = setInterval(updateLive, 250);
   }
   if (state.view === 'me') drawChart(u);
+  if (state.view === 'home') noteGuest(u);
 }
 
 function updateLive() {
   const u = me();
-  if (!u || !u.active) return;
+  if (!u) return;
+  if (u.walk && walkDone(u)) {
+    // 산책이 막 끝났으면 한 번만 다시 그려요
+    if (state.walkShown !== u.walk.startedAt) {
+      state.walkShown = u.walk.startedAt;
+      if (!document.getElementById('modal-root').childElementCount) { render(); return; }
+    }
+  } else if (u.walk) {
+    document.querySelectorAll('[data-live="walk"]').forEach(n => { n.textContent = fmtLeft(walkEnd(u) - now()); });
+  }
+  if (!u.active) return;
   const ex = exById(u.active.type);
   const sec = elapsed(u);
   const kcal = kcalOf(ex, Math.min(sec, MAX_WORKOUT_SEC));
@@ -407,7 +481,7 @@ function updateLive() {
   const k = document.querySelector('[data-live="kcal"]');
   if (k) k.textContent = kcal.toFixed(1);
   const c = document.querySelector('[data-live="coins"]');
-  if (c) c.textContent = fmtInt(kcal);
+  if (c) c.textContent = fmtInt(kcal * coinMultiplier(u).mult);
 }
 
 /* ---------------------------------------------------------
@@ -467,44 +541,58 @@ function viewHome(u) {
   const st = STAGES[p.stage];
   const pop = state.lastStage !== null && state.lastStage !== p.stage;
   state.lastStage = p.stage;
-  const owned = ITEMS.filter(it => (u.inventory[it.id] || 0) > 0);
-  const roomLabel = `냥이 방: ${st.name} 고양이${owned.length ? ', ' + owned.map(i => i.name).join(', ') : ''}`;
+  const owned = ITEMS.filter(it => it.slot && (u.inventory[it.id] || 0) > 0);
+  const mood = moodOf(u);
+  const ws = walkState(u);
+  const bubble = ws === 'out' ? '헬냥이는 산책 중이에요. 곧 돌아온다냥!' : ws === 'back' ? '다녀왔다냥! 선물 가져왔다냥 🎁' : mood ? mood.msg : st.msg;
 
   return `
+  ${appBar(u)}
   <header class="topbar">
     <div><p class="hello">안녕하세요, <b>${esc(u.id)}</b>님</p><h2 class="stage-name">${st.name}</h2></div>
-    ${coinBadge(u.coins)}
+    ${mood ? `<span class="mood-chip" title="오늘 식단·물에 따른 기분">${mood.emoji} ${mood.name}</span>` : ''}
   </header>
   ${u.active ? activeBanner(u) : ''}
   <section class="card room-card">
-    <div class="bubble">${st.msg}</div>
-    <div class="room" role="img" aria-label="${esc(roomLabel)}">
-      <div class="window"></div>
-      <div class="shelf"></div>
-      ${owned.map(it => `<div class="room-item slot-${it.slot}${blendCls(ASSETS.item[it.id])}" title="${it.name}">${itemArt(it)}${u.inventory[it.id] > 1 ? `<span class="count">×${u.inventory[it.id]}</span>` : ''}</div>`).join('')}
-      <div class="cat-slot${pop ? ' pop' : ''}${blendCls(ASSETS.cat[p.stage])}">${catArt(p.stage)}</div>
-    </div>
-    ${owned.length ? '' : '<p class="room-empty">스토어에서 물건을 사면 냥이 방에 놓여요</p>'}
+    <div class="bubble">${bubble}</div>
+    ${roomHTML(u, p, pop)}
+    ${owned.length ? '' : '<p class="room-empty">상점에서 물건을 사면 냥이 방에 놓이고, 손님이 놀러 와요</p>'}
   </section>
-  <section class="card">
-    <div class="progress-head"><span>다이어트 진행률</span><b class="num">${p.achieved.toFixed(1)}%</b></div>
-    <div class="bar" role="progressbar" aria-label="다이어트 진행률" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${p.achieved.toFixed(1)}">
+  ${todayCard(u)}
+  ${progressCard(u, p)}
+  <div class="action-row">
+    <button class="btn btn-primary btn-lg" data-nav="exercise">🏃 운동하러 가기</button>
+    <button class="btn btn-secondary btn-lg" data-action="log-weight">⚖️ 체중 기록</button>
+  </div>`;
+}
+
+/* 8번 BMI: 설정에서 고른 방식으로 보여줘요 (체형으로만 / 진행률만 / 숫자) */
+function progressCard(u, p) {
+  const mode = u.settings.bmiMode;
+  if (mode === 'shape') {
+    return `<section class="card gentle-card"><p>숫자 대신 <b>헬냥이의 모습</b>으로 변화를 보여드려요.<br><span class="small muted">설정에서 표시 방식을 바꿀 수 있어요.</span></p></section>`;
+  }
+  const bar = `
+    <div class="progress-head"><span>목표까지 진행률</span><b class="num">${p.achieved.toFixed(1)}%</b></div>
+    <div class="bar" role="progressbar" aria-label="목표까지 진행률" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${p.achieved.toFixed(1)}">
       <div class="bar-fill" style="width:${p.achieved}%"></div>
       ${[10, 40, 70, 90].map(m => `<i class="bar-mark" style="left:${m}%"></i>`).join('')}
     </div>
-    <div class="bar-labels"><span style="left:0">시작</span><span style="left:100%">목표</span></div>
+    <div class="bar-labels"><span style="left:0">시작</span><span style="left:100%">목표</span></div>`;
+  if (mode === 'progress') {
+    return `<section class="card">${bar}<p class="left-kg">${p.stage === 0 ? '🎉 목표를 달성했어요!' : '한 걸음씩 가까워지고 있어요'}</p></section>`;
+  }
+  const bmi = bmiOf(u);
+  return `<section class="card">${bar}
     <div class="stat-row">
       <div class="stat"><span>시작</span><b class="num">${fmtKg(u.startWeight)}<small>kg</small></b></div>
       <div class="stat hl"><span>현재</span><b class="num">${fmtKg(u.currentWeight)}<small>kg</small></b></div>
       <div class="stat"><span>목표</span><b class="num">${fmtKg(u.targetWeight)}<small>kg</small></b></div>
     </div>
     <p class="left-kg">${p.stage === 0 ? '🎉 목표 체중을 달성했어요!' : `목표까지 <b class="num">${fmtKg(p.leftKg)}kg</b> 남았어요`}</p>
+    ${bmi ? `<p class="bmi-line">BMI <b class="num">${bmi.toFixed(1)}</b> <span class="muted">· 참고용 숫자예요. 몸은 숫자보다 많은 걸 말해요</span></p>` : ''}
     ${p.gained ? '<p class="small muted" style="text-align:center;margin:6px 0 0">시작 체중보다 조금 늘었어요. 천천히 다시 해 보자냥</p>' : ''}
-  </section>
-  <div class="action-row">
-    <button class="btn btn-primary btn-lg" data-nav="exercise">🏃 운동하러 가기</button>
-    <button class="btn btn-secondary btn-lg" data-action="log-weight">⚖️ 체중 기록</button>
-  </div>`;
+  </section>`;
 }
 
 function activeBanner(u) {
@@ -520,11 +608,13 @@ function activeBanner(u) {
    --------------------------------------------------------- */
 function viewExercise(u) {
   if (u.active) return viewTimer(u);
+  const m = coinMultiplier(u);
   return `
+  ${appBar(u)}
   <header class="page-head">
     <div><h2>운동하기</h2><p>운동한 칼로리만큼 코인을 받아요 · 1kcal = 1코인</p></div>
-    ${coinBadge(u.coins)}
   </header>
+  ${m.parts.length ? `<p class="bonus-line">✨ 지금 코인 보너스 <b class="num">×${m.mult.toFixed(2)}</b> <span class="muted">(${m.parts.join(' · ')})</span></p>` : ''}
   <div class="ex-grid">
     ${EXERCISES.map(ex => `
       <button class="card ex-card" data-action="start-ex" data-ex="${ex.id}">
@@ -544,10 +634,10 @@ function viewTimer(u) {
   const ex = exById(u.active.type);
   const sec = elapsed(u);
   const kcal = kcalOf(ex, Math.min(sec, MAX_WORKOUT_SEC));
-  const exImg = asset(ASSETS.exercise[ex.id]);
+  const exImg = equippedSkin(u).id === 'basic' ? asset(ASSETS.exercise[ex.id]) : null;
   const runner = exImg
     ? `<img src="${exImg}" alt="${ex.name} 중인 고양이">`
-    : `<i class="speed"></i><i class="speed"></i><i class="speed"></i>${catSVG(progressOf(u).stage, { sweat: true, label: `${ex.name} 중인 고양이` })}`;
+    : `<i class="speed"></i><i class="speed"></i><i class="speed"></i>${catSVG(progressOf(u).stage, { sweat: true, skin: equippedSkin(u), label: `${ex.name} 중인 고양이` })}`;
   return `
   <section class="timer-screen">
     <p class="timer-label tone-${ex.id}">${ex.emoji} ${ex.name} 중</p>
@@ -555,7 +645,7 @@ function viewTimer(u) {
     <div class="clock" data-live="clock" role="timer" aria-label="운동 시간">${fmtClock(sec)}</div>
     <div class="timer-stats">
       <div class="stat"><span>소모 칼로리</span><b class="num"><span data-live="kcal">${kcal.toFixed(1)}</span><small> kcal</small></b></div>
-      <div class="stat hl"><span>받을 코인</span><b class="num" data-live="coins">${fmtInt(kcal)}</b></div>
+      <div class="stat hl"><span>받을 코인</span><b class="num" data-live="coins">${fmtInt(kcal * coinMultiplier(u).mult)}</b></div>
     </div>
     <button class="btn btn-primary btn-lg btn-block" data-action="stop-ex">운동 끝내기</button>
     <button class="btn btn-text" data-action="cancel-ex">기록하지 않고 취소</button>
@@ -569,7 +659,8 @@ function workoutList(list) {
     const ex = exById(w.type);
     return `<li>
       <span class="li-icon tone-${ex.id}" aria-hidden="true">${exArt(ex)}</span>
-      <span class="li-main"><span class="li-title">${ex.name}</span><span class="li-sub">${fmtDateTime(w.t)} · ${fmtDuration(w.sec)} · ${fmtInt(w.kcal)}kcal</span></span>
+      <span class="li-main"><span class="li-title">${ex.name}${w.verified ? ' <span class="verified">✓ 인증</span>' : ''}</span><span class="li-sub">${fmtDateTime(w.t)} · ${fmtDuration(w.sec)} · ${fmtInt(w.kcal)}kcal</span></span>
+      ${w.proof ? `<img class="proof-thumb" src="${w.proof}" alt="운동 인증 사진">` : ''}
       <span class="li-right">+${fmtInt(w.coins)}</span>
     </li>`;
   }).join('')}</ul>`;
@@ -578,12 +669,9 @@ function workoutList(list) {
 /* ---------------------------------------------------------
    10. 화면: 스토어
    --------------------------------------------------------- */
-function viewStore(u) {
+// 상점(viewShop, features.js)의 '냥냥 스토어' 탭
+function coinStoreHTML(u) {
   return `
-  <header class="page-head">
-    <div><h2>냥냥 스토어</h2><p>산 물건은 홈 화면 냥이 방에 놓여요</p></div>
-    ${coinBadge(u.coins)}
-  </header>
   <div class="store-grid">
     ${ITEMS.map(it => {
       const owned = u.inventory[it.id] || 0;
@@ -600,8 +688,19 @@ function viewStore(u) {
           : `<button class="btn btn-primary" data-action="buy" data-item="${it.id}">구매하기</button>`}
       </article>`;
     }).join('')}
+    <article class="card item-card">
+      ${u.shields ? `<span class="owned">${u.shields}개 보유</span>` : ''}
+      <div class="item-art"><span class="emoji" aria-hidden="true">${SHIELD.emoji}</span></div>
+      <span class="item-en">Shield</span>
+      <h3 class="item-name">${SHIELD.name}</h3>
+      <p class="item-desc">출석을 하루 빠뜨려도 연속 출석을 지켜줘요</p>
+      <p class="item-price"><span class="price">${coinIcon()}<span class="num">${fmtInt(SHIELD.price)}</span></span></p>
+      ${u.coins < SHIELD.price
+        ? `<button class="btn" disabled>${fmtInt(SHIELD.price - u.coins)}코인 부족</button>`
+        : '<button class="btn btn-primary" data-action="buy-shield">구매하기</button>'}
+    </article>
   </div>
-  <p class="store-tip">코인은 운동으로 모을 수 있어요 · 1kcal = 1코인</p>`;
+  <p class="store-tip">코인은 운동·퀘스트·출석·산책으로 모을 수 있어요 · 1kcal = 1코인</p>`;
 }
 
 /* ---------------------------------------------------------
@@ -612,9 +711,10 @@ function viewMe(u) {
   const totalSec = u.workouts.reduce((s, w) => s + w.sec, 0);
   const totalKcal = u.workouts.reduce((s, w) => s + w.kcal, 0);
   const lost = u.startWeight - u.currentWeight;
-  const days = Math.floor((Date.now() - u.createdAt) / 86400000) + 1;
+  const days = Math.floor((now() - u.createdAt) / 86400000) + 1;
+  const bmi = u.settings.bmiMode === 'number' ? bmiOf(u) : null;
   return `
-  <header class="page-head"><h2>내 정보</h2></header>
+  ${subHead('내 정보', '')}
   <section class="card profile">
     <div class="avatar">${catAvatar(p.stage)}</div>
     <div>
@@ -627,10 +727,18 @@ function viewMe(u) {
     <div class="tile"><span>현재 체중</span><b class="num">${fmtKg(u.currentWeight)}<small>kg</small></b></div>
     <div class="tile"><span>목표 체중</span><b class="num">${fmtKg(u.targetWeight)}<small>kg</small></b></div>
     <div class="tile"><span>${lost >= 0 ? '감량한 체중' : '늘어난 체중'}</span><b class="num">${fmtKg(Math.abs(lost))}<small>kg</small></b></div>
-    <div class="tile"><span>보유 코인</span><b class="num">${fmtInt(u.coins)}<small>코인</small></b></div>
+    ${bmi ? `<div class="tile"><span>BMI (참고용)</span><b class="num">${bmi.toFixed(1)}</b></div>` : ''}
     <div class="tile"><span>총 운동 시간</span><b>${totalSec ? fmtDuration(totalSec) : '0분'}</b></div>
     <div class="tile"><span>총 소모 칼로리</span><b class="num">${fmtInt(totalKcal)}<small>kcal</small></b></div>
+    <div class="tile"><span>연속 출석</span><b class="num">${u.attend.streak}<small>일</small></b></div>
   </div>
+  <section class="card">
+    <div class="card-head"><h3>재화</h3></div>
+    <div class="cur-grid">
+      ${['coins', 'blankets', 'shards'].map(k => `<div class="cur-tile">${curIcon(k)}<span>${CURRENCY[k].name}</span><b class="num">${fmtInt(u[k])}</b></div>`).join('')}
+      <div class="cur-tile"><span class="cur-icon" aria-hidden="true">${SHIELD.emoji}</span><span>보호권</span><b class="num">${u.shields}</b></div>
+    </div>
+  </section>
   <section class="card">
     <div class="card-head"><h3>체중 변화</h3><button class="btn btn-secondary btn-sm" data-action="log-weight">+ 기록</button></div>
     <div class="chart-wrap" data-chart></div>
@@ -649,6 +757,10 @@ function viewMe(u) {
       }).join('')}
     </div>
   </section>
+  <div class="me-links">
+    <button class="btn btn-ghost" data-nav="dex">📖 도감</button>
+    <button class="btn btn-ghost" data-nav="settings">⚙️ 설정</button>
+  </div>
   <button class="btn btn-ghost btn-block" data-action="set-goal" style="margin-bottom:10px">🎯 목표 다시 정하기</button>
   <div class="bottom-actions">
     <button class="btn btn-ghost" data-action="logout">로그아웃</button>
@@ -817,7 +929,7 @@ function confetti(n = 36) {
   setTimeout(() => box.remove(), 3600);
 }
 function bumpCoin() {
-  document.querySelectorAll('.coin-badge').forEach(b => { b.classList.remove('bump'); void b.offsetWidth; b.classList.add('bump'); });
+  document.querySelectorAll('.wallet').forEach(b => { b.classList.remove('bump'); void b.offsetWidth; b.classList.add('bump'); });
 }
 function showError(form, msg) {
   const el = form.querySelector('.form-error');
@@ -843,7 +955,8 @@ const actions = {
   'auth-tab': el => { state.authTab = el.dataset.tab; render(); },
 
   demo: () => {
-    if (!db.users[DEMO_ID]) db.users[DEMO_ID] = makeDemoUser();
+    const old = db.users[DEMO_ID];
+    if (!old || old.demoV !== DEMO_VERSION) db.users[DEMO_ID] = makeDemoUser();
     db.session = DEMO_ID;
     state.lastStage = null;
     saveDB();
@@ -898,18 +1011,22 @@ const actions = {
     const raw = elapsed(u);
     const sec = Math.min(raw, MAX_WORKOUT_SEC);
     const kcal = kcalOf(ex, sec);
-    const coins = Math.floor(kcal);
+    const bonus = coinMultiplier(u); // 시즌 패스 ×1.2, 스킨 등급 보너스
+    const coins = Math.floor(kcal * bonus.mult);
+    const t = now();
     u.active = null;
-    if (sec > 0) u.workouts.push({ t: Date.now(), type: ex.id, sec, kcal: round1(kcal), coins });
+    if (sec > 0) u.workouts.push({ t, type: ex.id, sec, kcal: round1(kcal), coins });
     u.coins += coins;
     saveDB();
     render();
     bumpCoin();
-    if (coins > 0) confetti(40);
+    if (coins > 0) { confetti(40); Sound.play('coin'); }
+    const exImg = equippedSkin(u).id === 'basic' ? asset(ASSETS.exercise[ex.id]) : null;
+    const quest = claimableCount(u);
     openModal(`
-      <div class="modal-cat${asset(ASSETS.exercise[ex.id]) ? ' wide' : ''}">${asset(ASSETS.exercise[ex.id])
-        ? `<img src="${asset(ASSETS.exercise[ex.id])}" alt="${eulReul(ex.name)} 마친 고양이">`
-        : catSVG(progressOf(u).stage, { happy: true, label: '운동을 마친 고양이' })}</div>
+      <div class="modal-cat${exImg ? ' wide' : ''}">${exImg
+        ? `<img src="${exImg}" alt="${eulReul(ex.name)} 마친 고양이">`
+        : catSVG(progressOf(u).stage, { happy: true, skin: equippedSkin(u), label: '운동을 마친 고양이' })}</div>
       <h3>${coins > 0 ? '수고했다냥!' : '너무 짧았다냥'}</h3>
       <p>${ex.name} ${fmtDuration(sec)} 완료${coins > 0 ? '' : '<br>1kcal 이상 태우면 코인을 받을 수 있어요.'}</p>
       <div class="result-grid">
@@ -917,10 +1034,13 @@ const actions = {
         <div class="stat"><span>소모 칼로리</span><b class="num">${kcal.toFixed(1)}</b></div>
         <div class="stat hl"><span>받은 코인</span><b class="num">+${fmtInt(coins)}</b></div>
       </div>
+      ${bonus.parts.length && coins > 0 ? `<p class="small bonus-note">✨ 코인 보너스 ×${bonus.mult.toFixed(2)} (${bonus.parts.join(' · ')})</p>` : ''}
       <p class="small">지방으로 치면 약 ${Math.round((kcal / KCAL_PER_KG) * 1000)}g을 태운 셈이에요 (7,700kcal ≈ 1kg).${raw > MAX_WORKOUT_SEC ? '<br>3시간이 넘어서 3시간까지만 인정했어요.' : ''}</p>
+      ${sec > 0 ? `<label class="btn btn-secondary btn-block proof-btn" role="button" tabindex="0">📷 사진으로 운동 인증하기 <input type="file" accept="image/*" capture="environment" hidden data-change="proof" data-t="${t}"></label>` : ''}
       <div class="modal-actions two">
         <button class="btn btn-ghost" data-action="close-modal">확인</button>
-        <button class="btn btn-primary" data-action="modal-nav" data-to="store">스토어 가기</button>
+        ${quest ? '<button class="btn btn-primary" data-action="modal-nav" data-to="quest">퀘스트 보상 받기</button>'
+          : '<button class="btn btn-primary" data-action="modal-nav" data-to="shop">상점 가기</button>'}
       </div>`);
   },
 
@@ -950,6 +1070,23 @@ const actions = {
         bumpCoin();
         confetti(24);
         toast(`${eulReul(it.name)} 샀어요! 냥이 방에 놓아 뒀어요 🐾`);
+      },
+    });
+  },
+
+  'buy-shield': () => {
+    const u = me();
+    if (u.coins < SHIELD.price) { toast('코인이 부족해요.'); return; }
+    confirmModal({
+      art: SHIELD.emoji, title: `${SHIELD.name}을 살까요?`,
+      text: `${fmtInt(SHIELD.price)}코인을 써요. 출석을 빠뜨린 날이 있으면 다음 출석 때 자동으로 써서 연속 출석을 지켜줘요.`,
+      ok: '구매하기', cancel: '그만두기',
+      onOk: () => {
+        if (u.coins < SHIELD.price) return;
+        u.coins -= SHIELD.price;
+        u.shields++;
+        saveDB(); render(); bumpCoin(); Sound.play('ok');
+        toast(`${SHIELD.emoji} ${SHIELD.name}을 샀어요`);
       },
     });
   },
@@ -987,6 +1124,7 @@ const actions = {
   'modal-ok': () => { const fn = modalOk; closeModal(); if (fn) fn(); },
   'modal-nav': el => { closeModal(); go(el.dataset.to); },
 };
+Object.assign(actions, featureActions); // features.js 의 버튼 동작
 
 /* ---------------------------------------------------------
    14. 폼 처리
@@ -1031,7 +1169,7 @@ const forms = {
     const u = me();
     const before = progressOf(u).stage;
     u.currentWeight = w;
-    u.weightLog.push({ t: Date.now(), w });
+    u.weightLog.push({ t: now(), w });
     saveDB();
     closeModal();
     render();
@@ -1055,11 +1193,13 @@ const forms = {
     toast('새 목표를 정했어요. 다시 달려 보자냥!');
   },
 };
+Object.assign(forms, featureForms); // features.js 의 폼 (일기, 키)
 
 /* ---------------------------------------------------------
    15. 이벤트 연결 · 시작
    --------------------------------------------------------- */
 document.addEventListener('click', e => {
+  Sound.syncBgm(); // 브라우저는 클릭이 있어야 소리를 낼 수 있어요
   const nav = e.target.closest('[data-nav]');
   if (nav) { go(nav.dataset.nav); return; }
   const el = e.target.closest('[data-action]');
@@ -1073,10 +1213,28 @@ document.addEventListener('submit', e => {
   e.preventDefault();
   fn(e.target);
 });
+document.addEventListener('input', e => {
+  const el = e.target.closest('[data-filter]');
+  if (el && featureFilters[el.dataset.filter]) featureFilters[el.dataset.filter](el);
+});
+document.addEventListener('change', e => {
+  const el = e.target.closest('[data-change]');
+  if (el && featureChanges[el.dataset.change]) featureChanges[el.dataset.change](el, e);
+});
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && document.getElementById('modal-root').childElementCount) closeModal();
+  // 버튼처럼 보이는 파일 선택 칸(label)은 키보드로도 열 수 있게
+  const lab = e.target.closest && e.target.closest('label[role="button"]');
+  if (lab && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); const inp = lab.querySelector('input[type="file"]'); if (inp) inp.click(); }
 });
-document.addEventListener('visibilitychange', () => { if (!document.hidden) updateLive(); });
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) return;
+  const u = me();
+  // 다른 날로 넘어갔으면 일퀘·광고 횟수를 새로 그려요
+  if (u && u.quests.day !== dayKey()) render(); else updateLive();
+});
+setInterval(checkReminder, 30000);
 
+runLoader();
 probeAssets();
 route();

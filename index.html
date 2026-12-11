@@ -24,7 +24,17 @@
   <div id="modal-root"></div>
   <div id="toast-root" aria-live="polite"></div>
 
+  <!-- 로딩창 (21번): 픽셀 도트 고양이가 점점 고화질 고양이로 바뀌어요 -->
+  <div id="loader" aria-hidden="true">
+    <canvas width="192" height="192"></canvas>
+    <div class="loader-bar"><i></i></div>
+    <p>헬냥이가 기지개 켜는 중…</p>
+  </div>
+
   <noscript>트윈핏은 자바스크립트가 켜져 있어야 동작해요.</noscript>
+  <!-- 순서가 중요해요: 기획 데이터 → 기능 → 앱 본체(시작) -->
+  <script src="catalog.js"></script>
+  <script src="features.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
