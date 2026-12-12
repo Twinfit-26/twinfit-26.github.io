@@ -789,16 +789,63 @@ function todayCard(u) {
     </button></li>`).join('')}</ul>
   </section>`;
 }
-/* 홈 아래 작은 바로가기: 리그·친구·도감 (3단계에서 '함께' 탭으로 옮길 예정) */
-function homeLinks(u) {
-  const chip = (id, nav, emoji, label, sub, count) => (!isOpen(u, id)
-    ? `<button class="hl-chip locked" data-action="locked" data-id="${id}"><span aria-hidden="true">🔒</span><b>${label}</b><span>Lv ${UNLOCKS[id].lv}</span></button>`
-    : `<button class="hl-chip" data-nav="${nav}"><span aria-hidden="true">${emoji}</span><b>${label}</b><span>${sub}</span>${count ? `<i class="hl-count num" aria-label="새 소식 ${count}개">${count}</i>` : ''}</button>`);
-  return `<nav class="home-links" aria-label="더 보기">
-    ${chip('league', 'league', LEAGUE_TIERS[u.league.tier.hard].emoji, '리그', leagueTileSub(u))}
-    ${chip('friends', 'friends', '💌', '친구', u.friends.list.length ? `${u.friends.list.length}명` : '찾기', friendInboxCount(u))}
-    ${chip('walk', 'dex', '📖', '도감', `${Object.keys(u.dex).length}/${GUESTS.length}`)}
-  </nav>`;
+/* 냥이 방 아래 도감 버튼 (UI 개선 3단계: 홈 바로가기 대신 방에서 들어가요. 산책이 열리면 보여요) */
+function roomDexBtn(u) {
+  return isOpen(u, 'walk') ? `<button class="btn btn-ghost btn-sm room-dex" data-nav="dex">🗂️ 도감 <span class="num">${Object.keys(u.dex).length}/${GUESTS.length}</span></button>` : '';
+}
+
+/* ---------------------------------------------------------
+   F15c. 화면: 함께 탭 (UI 개선 3단계 A안) — 친구·주간 리그·협동 레이드를 한곳에
+   - 잠겨 있어도 탭은 늘 보여요(Q6). 다 잠긴 동안엔 흐린 미리보기와 열리는 레벨을 보여줘요.
+   --------------------------------------------------------- */
+const TOGETHER_PARTS = [
+  { id: 'friends', nav: 'friends', emoji: '💌', name: '친구', what: '응원·방 놀러 가기·함께 하기' },
+  { id: 'league', nav: 'league', emoji: '🏆', name: '주간 리그', what: '15명이 일주일 운동량으로 겨뤄요' },
+  { id: 'raid', nav: 'raid', emoji: '🐳', name: '협동 레이드·그룹', what: '여럿이 운동량을 합쳐 이번 주 보스를 잡아요' },
+];
+function raidSummary(u) { // 진행 중인 레이드 보스 남은 체력 (가장 많이 남은 쪽)
+  if (!isOpen(u, 'raid') || !u.raids) return null;
+  syncRaids(u);
+  const sts = Object.keys(RAID_KINDS).map(k => raidState(u, k)).filter(s => s && !s.waiting);
+  if (!sts.length) return null;
+  const s = sts.reduce((a, b) => (b.left / b.hp > a.left / a.hp ? b : a));
+  return { boss: raidBossOf(weekKey()), pct: Math.round((s.left / s.hp) * 100), killed: sts.every(x => x.killed) };
+}
+function viewTogether(u) {
+  const head = `${appBar(u)}
+  <header class="page-head"><div><h2>함께</h2><p>친구·리그·레이드, 같이 하면 더 힘이 나요</p></div></header>`;
+  if (!TOGETHER_PARTS.some(p => isOpen(u, p.id))) return head + togetherPreview(u);
+  const inbox = isOpen(u, 'friends') ? friendInboxCount(u) : 0, raid = raidSummary(u);
+  const sum = [
+    isOpen(u, 'league') ? `<span>${LEAGUE_TIERS[u.league.tier.hard].emoji} 리그 <b>${leagueTileSub(u)}</b></span>` : '',
+    raid ? `<span>${raid.boss.emoji} 보스 <b>${raid.killed ? '잡았어요!' : `${raid.pct}% 남음`}</b></span>` : '',
+    isOpen(u, 'friends') ? `<span>💌 ${inbox ? `새 소식 <b>${inbox}개</b>` : `친구 <b>${u.friends.list.length}명</b>`}</span>` : '',
+  ].filter(Boolean);
+  const sub = p => p.id === 'friends' ? (u.friends.list.length ? `친구 ${u.friends.list.length}명 · ${p.what}` : '친구를 찾아 맺어 봐요 · 봇 친구로 미리 해 볼 수 있어요')
+    : p.id === 'league' ? `이번 주 ${leagueTileSub(u)} · 월요일에 정산해요`
+    : raid ? `이번 주 ${raid.boss.name} ${raid.killed ? '잡았어요!' : `체력 ${raid.pct}% 남음`}` : '파티·그룹을 만들고 함께 잡아요';
+  return `${head}
+  ${sum.length ? `<section class="card tg-sum">${sum.join('')}</section>` : ''}
+  <section class="card tg-card"><ul class="tg-list">${TOGETHER_PARTS.map(p => isOpen(u, p.id)
+    ? `<li><button class="tg-row" data-nav="${p.nav}"><span class="tg-emoji" aria-hidden="true">${p.emoji}</span>
+        <span class="tg-main"><b>${p.name}</b><span class="tg-sub">${sub(p)}</span></span>
+        ${p.id === 'friends' && inbox ? `<i class="hl-count num" aria-label="새 소식 ${inbox}개">${inbox}</i>` : ''}<span class="tg-go" aria-hidden="true">›</span></button></li>`
+    : `<li><button class="tg-row locked" data-action="locked" data-id="${p.id}"><span class="tg-emoji" aria-hidden="true">🔒</span>
+        <span class="tg-main"><b>${p.name}</b><span class="tg-sub">${lockText(p.id)} · ${p.what}</span></span></button></li>`).join('')}</ul></section>`;
+}
+/* 다 잠겨 있을 때(Lv 1~3): 흐린 봇 친구 예시 + 열리는 레벨 (Q6 🔒 미리보기) */
+function togetherPreview(u) {
+  const L = levelInfo(u.exp || 0), lv = UNLOCKS.friends.lv;
+  const left = Math.max(0, Array.from({ length: Math.max(0, lv - L.level) }, (_, i) => expToNext(L.level + i)).reduce((a, b) => a + b, 0) - L.cur);
+  const fake = [['🐈', '모찌', '오늘 운동 25분 · 응원 2'], ['🐈‍⬛', '보리', '하드 리그 3위'], ['🐱', '두부', '이번 주 보스 41% 남음'], ['😺', '호떡', '응원을 보냈어요']];
+  return `<section class="card tg-preview">
+    <ul class="tg-fake" aria-hidden="true">${fake.map(([e, n, s]) => `<li><span class="tg-emoji">${e}</span><span class="tg-main"><b>${n}</b><span class="tg-sub">${s}</span></span><span class="tg-heart">💗</span></li>`).join('')}</ul>
+    <div class="tg-lock"><span class="tg-lock-ico" aria-hidden="true">🔒</span><b>Lv ${lv}에 친구와 주간 리그가 열려요</b>
+      <span class="small muted">지금 Lv ${L.level} · 경험치 <b class="num">${fmtInt(left)}</b> 더 모으면 돼요 (운동 1분 = 경험치 ${EXP_PER_MIN})</span>
+      <button class="btn btn-primary" data-nav="exercise">🏃 운동하러 가기</button></div>
+  </section>
+  <section class="card tg-card"><ul class="tg-list">${TOGETHER_PARTS.map(p => `<li><div class="tg-row locked"><span class="tg-emoji" aria-hidden="true">${p.emoji}</span>
+    <span class="tg-main"><b>${p.name}</b><span class="tg-sub">${p.what}</span></span><span class="tg-lv num">Lv ${UNLOCKS[p.id].lv}</span></div></li>`).join('')}</ul></section>`;
 }
 
 /* ---------------------------------------------------------
@@ -1045,12 +1092,15 @@ function viewRecord(u) {
 /* ---------------------------------------------------------
    F20. 화면: 꿈 (11·12번 가챠, 10·18번 스킨, 1번 배경, 교환소)
    --------------------------------------------------------- */
+/* UI 개선 3단계 A안: 꿈 탭 = 꿈 뽑기 · 꾸미기 · 상점 · 교환소 (첫 칸은 꿈 뽑기, Q2). 상점은 재화 칩·'#shop' 주소로도 바로 와요 */
 function viewDream(u) {
   const tab = state.dreamTab || 'gacha';
-  const body = tab === 'deco' ? decoHTML(u) : tab === 'exchange' ? (isOpen(u, 'exchange') ? exchangeHTML(u) : lockedCard('exchange')) : freePullCard(u) + gachaHTML(u);
+  const body = tab === 'deco' ? decoHTML(u) : tab === 'shop' ? shopHTML(u) : tab === 'exchange' ? (isOpen(u, 'exchange') ? exchangeHTML(u) : lockedCard('exchange')) : freePullCard(u) + gachaHTML(u);
+  const sub = tab === 'shop' ? ((state.shopTab || 'coin') === 'coin' ? '산 물건은 홈 화면 냥이 방에 놓여요' : '프로토타입이라 실제 결제는 되지 않아요')
+    : tab === 'deco' ? '꿈에서 얻은 모습과 방 물건을 골라요' : '운동하고 잠든 헬냥이는 꿈속에서 다른 모습이 돼요';
   return `${appBar(u)}
-  <header class="page-head"><div><h2>꿈</h2><p>운동하고 잠든 헬냥이는 꿈속에서 다른 모습이 돼요</p></div></header>
-  ${segTabs('dreamTab', [['gacha', '꿈 뽑기'], ['deco', '꾸미기'], ['exchange', isOpen(u, 'exchange') ? '교환소' : '🔒 교환소']], tab)}
+  <header class="page-head"><div><h2>꿈</h2><p>${sub}</p></div></header>
+  ${segTabs('dreamTab', [['gacha', '꿈 뽑기'], ['deco', '꾸미기'], ['shop', '상점'], ['exchange', isOpen(u, 'exchange') ? '교환소' : '🔒 교환소']], tab)}
   ${body}`;
 }
 function ratesTable(type) {
@@ -1187,14 +1237,13 @@ function exchangeHTML(u) {
 }
 
 /* ---------------------------------------------------------
-   F21. 화면: 상점 (코인 스토어, 구름담요, 월정액·시즌 패스)
+   F21. 꿈 탭 › 상점 칸 (코인 스토어, 구름담요, 월정액·시즌 패스)
+   UI 개선 3단계: 하단 '상점' 탭은 없어지고 꿈 탭의 칸이 됐어요. 안쪽 칸은 작은 칩 모양(.shop-seg)이에요
    --------------------------------------------------------- */
-function viewShop(u) {
+function shopHTML(u) {
   const tab = state.shopTab || 'coin';
   const body = tab === 'blanket' ? blanketShopHTML(u) : tab === 'pass' ? passShopHTML(u) : coinStoreHTML(u);
-  return `${appBar(u)}
-  <header class="page-head"><div><h2>상점</h2><p>${tab === 'coin' ? '산 물건은 홈 화면 냥이 방에 놓여요' : '프로토타입이라 실제 결제는 되지 않아요'}</p></div></header>
-  ${segTabs('shopTab', [['coin', '냥냥 스토어'], ['blanket', '구름담요'], ['pass', '패스']], tab)}
+  return `<div class="shop-seg">${segTabs('shopTab', [['coin', '냥냥 스토어'], ['blanket', '구름담요'], ['pass', '패스']], tab)}</div>
   ${body}`;
 }
 function blanketShopHTML(u) {
@@ -1718,7 +1767,7 @@ const featureForms = {
 function roomEditBar(u) {
   const owned = ITEMS.filter(it => it.slot && (u.inventory[it.id] || 0) > 0);
   if (!owned.length) return '';
-  if (!state.roomEdit) return '<div class="room-tools"><button class="btn btn-ghost btn-sm" data-action="room-edit">🪑 배치 바꾸기</button></div>';
+  if (!state.roomEdit) return `<div class="room-tools">${roomDexBtn(u)}<button class="btn btn-ghost btn-sm" data-action="room-edit">🪑 배치 바꾸기</button></div>`;
   return `<div class="room-tools editing"><span class="small muted">물건을 끌어서 옮겨요</span>
     <button class="btn btn-ghost btn-sm" data-action="room-reset"${Object.keys(u.roomPos).length ? '' : ' disabled'}>처음 자리로</button>
     <button class="btn btn-primary btn-sm" data-action="room-done">다 됐어요</button></div>`;
@@ -2150,7 +2199,7 @@ function viewLeague(u) {
     </li>`;
   }).join('');
   const goal = u.settings.weeklyGoal, next = u.settings.weeklyGoalNext;
-  return `${subHead('주간 리그', '두 리그의 기록을 함께 비교해 봐요')}
+  return `${subHead('주간 리그', '두 리그의 기록을 함께 비교해 봐요', 'together')}
   <div class="lg-sums">${summary}</div>
   <section class="card">
     <div class="card-head"><h3>${K.name} · ${LEAGUE_TIERS[tier].emoji} ${LEAGUE_TIERS[tier].name}</h3><span class="small muted">${fmtLeft(end - now())} 남음</span></div>
@@ -2578,7 +2627,7 @@ function viewFriends(u) {
   const rivalOpen = isOpen(u, 'rival');
   const body = tab === 'together' ? friendsTogetherHTML(u) : tab === 'rival' ? (rivalOpen ? friendsRivalHTML(u) : lockedCard('rival')) : tab === 'add' ? friendsAddHTML(u) : friendsListHTML(u);
   const due = rivalOpen ? Object.keys(syncRivals(u).inbox).length : 0;
-  return `${subHead('친구', '같이 운동하면 헬냥이도 신나요')}
+  return `${subHead('친구', '같이 운동하면 헬냥이도 신나요', 'together')}
   ${segTabs('friendTab', [['list', `친구 ${F.list.length}`], ['together', '함께 하기'], ['rival', rivalOpen ? `기록 경쟁${due ? ` ${due}` : ''}` : '🔒 기록 경쟁'], ['add', '찾기·초대']], tab)}
   ${body}
   ${protoNote('지금은 봇 친구와 함께하는 미리 보기예요.')}

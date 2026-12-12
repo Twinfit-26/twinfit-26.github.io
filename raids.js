@@ -409,15 +409,12 @@ function raidPickHTML(u, t) {
 /* ---------------------------------------------------------
    R8. 화면
    --------------------------------------------------------- */
-function raidEntryCard(u) {
-  syncRaids(u);
-  const sts = Object.keys(RAID_KINDS).map(k => raidState(u, k)).filter(s => s && !s.waiting);
-  const boss = raidBossOf(weekKey());
-  return `<section class="card raid-entry">
-    <div class="se-head"><span class="se-emoji" aria-hidden="true">${boss.emoji}</span><div><h3>협동 레이드</h3><p class="small muted">친구·그룹과 운동량을 합쳐 이번 주 보스 '${boss.name}'${eulReul(boss.name).slice(boss.name.length)} 잡아요</p></div></div>
-    ${sts.map(s => `<div class="raid-mini"><span>${RAID_KINDS[s.kind]}</span>${progressBar(s.left, s.hp, `${RAID_KINDS[s.kind]} 보스 남은 체력`)}<span class="num">${s.killed ? '잡았어요!' : `${Math.round((s.left / s.hp) * 100)}%`}</span></div>`).join('')}
-    <button class="btn btn-secondary btn-block" data-nav="raid">${sts.length ? '레이드 보기' : '파티·그룹 만들고 함께 잡기'}</button>
-  </section>`;
+/* 운동 탭 한 줄 배너: 레이드가 진행 중일 때만 (UI 개선 3단계: 레이드 카드는 함께 탭으로 옮겼어요) */
+function raidBanner(u) {
+  const r = raidSummary(u); // features.js
+  if (!r || r.killed) return '';
+  return `<button class="raid-banner" data-nav="raid"><span aria-hidden="true">${r.boss.emoji}</span>
+    <span>이번 주 보스 <b class="num">${r.pct}%</b> 남음 · 운동하면 같이 깎여요</span><span class="tg-go" aria-hidden="true">›</span></button>`;
 }
 function viewRaid(u) {
   const R = syncRaids(u);
@@ -426,7 +423,7 @@ function viewRaid(u) {
   const tab = state.raidTab || 'party';
   const title = raidTitle(R.kills), next = raidNextTitle(R.kills);
   const props = Object.entries(R.props);
-  return `${subHead('협동 레이드', '여럿이 운동량을 합쳐 꿈나라의 재난을 막아요', 'exercise')}
+  return `${subHead('협동 레이드', '여럿이 운동량을 합쳐 꿈나라의 재난을 막아요', 'together')}
   <section class="card raid-title">
     <div class="rt-row"><span class="rt-badge">${title ? '🛡️' : '🌱'}</span><div><b>${title ? title.name : '아직 칭호가 없어요'}</b><span class="small muted">잡은 보스 ${R.kills}마리${next ? ` · 다음 칭호 '${next.name}'까지 ${next.n - R.kills}마리` : ''}${R.mvps ? ` · 👑 MVP ${R.mvps}번` : ''}</span></div></div>
     ${props.length ? `<div class="rt-props">${props.map(([id, p]) => { const b = RAID_BOSSES.find(x => x.id === id); return b ? `<span class="rt-prop${p.hard ? ' hard' : ''}" title="${b.prop}${p.hard ? ' (어려움)' : ''}">${b.propEmoji}<small>×${p.n}</small></span>` : ''; }).join('')}</div><p class="small muted">보스 방 소품은 냥이 방에 놓여요.</p>` : ''}

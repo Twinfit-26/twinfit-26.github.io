@@ -406,6 +406,7 @@ const ICON = {
   dream: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 14.5A7.5 7.5 0 0 1 9.5 4.5a7.5 7.5 0 1 0 10 10Z"/><path d="M16 4.5h3l-3 3.5h3"/></svg>',
 };
 ICON.shop = ICON.store;
+ICON.together = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8.5" r="3.2"/><path d="M3 19.5c.9-3.2 3.2-4.8 6-4.8s5.1 1.6 6 4.8"/><path d="M15.2 5.6a3.2 3.2 0 0 1 0 5.8"/><path d="M17.2 14.9c1.9.6 3.2 2.1 3.8 4.6"/></svg>';
 const coinIcon = () => `<span class="coin-icon" aria-hidden="true">${PAW_SVG}</span>`; // 발바닥 동전 (features.js PAW_SVG)
 
 /* ---------------------------------------------------------
@@ -413,12 +414,12 @@ const coinIcon = () => `<span class="coin-icon" aria-hidden="true">${PAW_SVG}</s
    --------------------------------------------------------- */
 const state = { view: 'auth', prevView: null, authTab: 'login', lastStage: null, dreamTab: 'gacha', shopTab: 'coin', pendingPhoto: null, levelUps: [] };
 let tickTimer = null;
-// 하단 탭 5개 + 탭이 없는 하위 화면
-const TABS = [['home', '홈'], ['exercise', '운동'], ['record', '기록'], ['dream', '꿈'], ['shop', '상점']];
-const SUB_VIEWS = { me: 'home', quest: 'home', walk: 'home', dex: 'home', settings: 'home', gachainfo: 'dream', league: 'home', friends: 'home', visit: 'home', stage: 'exercise', stagerun: 'exercise', raid: 'exercise' };
+// 하단 탭 5개 + 탭이 없는 하위 화면 (UI 개선 3단계 A안: 상점은 꿈 탭 안 칸으로, 친구·리그·레이드는 함께 탭으로)
+const TABS = [['home', '홈'], ['exercise', '운동'], ['record', '기록'], ['together', '함께'], ['dream', '꿈']];
+const SUB_VIEWS = { me: 'home', quest: 'home', walk: 'home', dex: 'home', settings: 'home', gachainfo: 'dream', league: 'together', friends: 'together', visit: 'together', raid: 'together', stage: 'exercise', stagerun: 'exercise' };
 const VIEWS = [...TABS.map(t => t[0]), ...Object.keys(SUB_VIEWS)];
 const VIEW_FN = {
-  home: viewHome, exercise: viewExercise, record: viewRecord, dream: viewDream, shop: viewShop,
+  home: viewHome, exercise: viewExercise, record: viewRecord, together: viewTogether, dream: viewDream,
   me: viewMe, quest: viewQuest, walk: viewWalk, dex: viewDex, settings: viewSettings, gachainfo: viewGachaInfo, league: viewLeague, friends: viewFriends, visit: viewVisit,
   stage: viewStage, stagerun: viewStageRun, // stage.js
   raid: viewRaid, // raids.js
@@ -426,7 +427,11 @@ const VIEW_FN = {
 
 function route() {
   let hash = location.hash.replace('#', '');
-  if (hash === 'store') hash = 'shop'; // 예전 주소
+  if (hash === 'store' || hash === 'shop') { // 예전 주소 · 상점 바로가기: 상점은 이제 꿈 탭의 '상점' 칸이에요
+    state.dreamTab = 'shop';
+    hash = 'dream';
+    history.replaceState(null, '', '#dream');
+  }
   state.view = me() ? (VIEWS.includes(hash) ? hash : 'home') : 'auth';
   const lock = me() && viewLocked(me(), state.view); // 아직 안 열린 기능 화면이면 홈으로 (guide.js)
   if (lock) { toast(`🔒 ${UNLOCKS[lock].name}은(는) ${lockText(lock)}`); state.view = 'home'; history.replaceState(null, '', '#home'); }
@@ -470,10 +475,12 @@ function renderTabbar(u) {
   const cur = SUB_VIEWS[state.view] || state.view;
   // 빨간 점 규칙 (UI 개선 2단계): '지금 받을 보상'이 있을 때만 — 출석 도장, 퀘스트·월정액 받기, 산책 선물. 친구 소식은 숫자 배지로 따로 보여줘요
   const claim = claimableCount(u) > 0 || !attendedToday(u) || walkState(u) === 'back';
+  const inbox = isOpen(u, 'friends') ? friendInboxCount(u) : 0; // 함께 탭: 친구 새 소식은 초록 숫자
   bar.innerHTML = TABS.map(([v, label]) => {
     const on = cur === v;
     const live = v === 'exercise' && (u.active || u.stageRun) ? '<i class="dot-live" aria-label="운동 중"></i>'
-      : v === 'home' && claim ? '<i class="dot-new" aria-label="받을 보상 있음"></i>' : '';
+      : v === 'home' && claim ? '<i class="dot-new" aria-label="받을 보상 있음"></i>'
+      : v === 'together' && inbox ? `<i class="tab-count num" aria-label="새 소식 ${inbox}개">${inbox}</i>` : '';
     return `<button class="tab${on ? ' on' : ''}" data-nav="${v}"${state.view === v ? ' aria-current="page"' : ''}>${ICON[v]}<span>${label}</span>${live}</button>`;
   }).join('');
 }
@@ -589,15 +596,14 @@ function viewHome(u) {
   <section class="card room-card home-room">
     <div class="bubble">${bubble}</div>
     ${roomHTML(u, p, pop)}
-    ${owned.length ? roomEditBar(u) : '<p class="room-empty">상점에서 물건을 사면 냥이 방에 놓이고, 손님이 놀러 와요</p>'}
+    ${owned.length ? roomEditBar(u) : `${roomDexBtn(u) ? `<div class="room-tools">${roomDexBtn(u)}</div>` : ''}<p class="room-empty">상점에서 물건을 사면 냥이 방에 놓이고, 손님이 놀러 와요</p>`}
   </section>
   <div class="action-row home-actions">
     <button class="btn btn-primary btn-lg" data-nav="exercise">${u.active || u.stageRun ? '▶ 운동 이어서' : '🏃 운동 시작'}</button>
     <button class="btn btn-secondary btn-lg" data-action="log-weight">⚖️ 체중 기록</button>
   </div>
   ${todayCard(u)}
-  ${progressCard(u, p)}
-  ${homeLinks(u)}`;
+  ${progressCard(u, p)}`;
 }
 
 /* 8번 BMI: 설정에서 고른 방식으로 보여줘요 (체형으로만 / 진행률만 / 숫자) */
@@ -651,6 +657,7 @@ function viewExercise(u) {
     <div><h2>운동하기</h2><p>카드를 누르면 바로 타이머가 시작돼요</p></div>
   </header>
   ${m.parts.length ? `<p class="bonus-line">✨ 지금 보너스 코인 <b class="num">×${m.mult.toFixed(2)}</b>${xm.mult > 1 ? ` · 경험치 <b class="num">×${xm.mult.toFixed(2)}</b>` : ''} <span class="muted">(${m.parts.join(' · ')})</span></p>` : ''}
+  ${isOpen(u, 'raid') ? raidBanner(u) : ''}
   <div class="ex-grid">
     ${EXERCISES.map(ex => `
       <button class="card ex-card" data-action="start-ex" data-ex="${ex.id}">
@@ -666,7 +673,6 @@ function viewExercise(u) {
   </div>
   <div class="ex-more">
     ${isOpen(u, 'stage') ? stageEntryCard(u) : lockedCard('stage')}
-    ${isOpen(u, 'raid') ? raidEntryCard(u) : lockedCard('raid')}
   </div>
   <section class="card">
     <div class="card-head"><h3>최근 운동</h3>${u.workouts.length > 3 ? '<button class="btn btn-ghost btn-sm" data-nav="record">전체 기록 ›</button>' : ''}</div>
