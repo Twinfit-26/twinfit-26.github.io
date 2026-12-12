@@ -501,7 +501,15 @@ function finishWalk(u) {
 /* ---------------------------------------------------------
    F11. 손님 (방 물건에 따라 날마다 다른 손님)
    --------------------------------------------------------- */
+/** 오늘 돌려보낸 손님인지 (QA 2026-12-12: 놀러 온 손님을 돌려보내고 싶다). k = 'guest'(방 손님) | 'friend'(친구 고양이 손님)
+    u.sentHome = { day: 'YYYY-MM-DD', guest: true, friend: true } — 날짜가 바뀌면 다시 놀러 와요 */
+const sentHome = (u, k) => !!(u && u.sentHome && u.sentHome.day === dayKey() && u.sentHome[k]);
+function sendHome(u, k) {
+  if (!u.sentHome || u.sentHome.day !== dayKey()) u.sentHome = { day: dayKey() };
+  u.sentHome[k] = true;
+}
 function guestToday(u) {
+  if (sentHome(u, 'guest')) return null;
   const d = dayKey();
   const ok = GUESTS.filter(g => g.needs.every(id => (u.inventory[id] || 0) > 0));
   if (!ok.length || hashStr(u.id + d) / 4294967296 > GUEST_VISIT_CHANCE) return null;
@@ -731,8 +739,8 @@ function roomHTML(u, p, pop) {
       ${u.guide && u.guide.book ? `<div class="room-book" title="${GUIDE_BOOK.name}" aria-hidden="true">${GUIDE_BOOK.emoji}</div>` : ''}
       ${owned.map(itemHTML).join('')}
       ${cat}
-      ${guest && ws !== 'out' ? `<button class="room-guest" data-action="detail" data-kind="guest" data-id="${guest.id}" title="${esc(guest.name)}">${guest.emoji}</button>` : ''}
-      ${fguest && ws !== 'out' ? `<button class="room-friend" data-action="friend-open" data-id="${fguest.id}" aria-label="놀러 온 친구 고양이: ${fguest.nick}네 ${fguest.cat}">${catSVG(fguest.stage, { skin: skinById(fguest.skin) })}</button>` : ''}
+      ${guest && ws !== 'out' ? `<button class="room-guest" data-action="detail" data-kind="guest" data-id="${guest.id}" data-room="1" title="${esc(guest.name)}">${guest.emoji}</button>` : ''}
+      ${fguest && ws !== 'out' ? `<button class="room-friend" data-action="friend-open" data-id="${fguest.id}" data-room="1" aria-label="놀러 온 친구 고양이: ${fguest.nick}네 ${fguest.cat}">${catSVG(fguest.stage, { skin: skinById(fguest.skin) })}</button>` : ''}
       ${ws === 'back' ? '<button class="room-gift" data-nav="walk" aria-label="산책 선물 받기">🎁</button>' : ''}
     </div>`;
 }
@@ -1140,8 +1148,9 @@ function gachaHTML(u) {
     <div class="banner-art room bg-${bg.id}"><div class="window"></div><div class="banner-cat">${catSVG(2, { skin, label: skin.name })}</div></div>
     <p class="banner-items">${rankBadge('legend')} ${skin.name} <span class="muted">·</span> ${rankBadge('epic')} 배경 ${bg.name}</p>
     <p class="limbus ${phase}">${phase === 'paid-only'
-      ? `🔒 출시 첫 1주: ${fmtLeft(b.paidOnlyUntil - now())} 동안은 구름담요 뽑기로만 얻을 수 있어요`
+      ? `🔒 출시 첫 1주(${fmtLeft(b.paidOnlyUntil - now())} 남음)는 구름담요 뽑기로만 얻어요.<br>🔓 1주가 지나면 <b>교환소에서 코인·꿈조각으로도</b> 얻을 수 있어요 — 급하지 않으면 기다려도 돼요`
       : phase === 'open' ? '🔓 출시 1주가 지나서 교환소에서 코인·꿈조각으로도 얻을 수 있어요' : '곧 공개돼요'}</p>
+    <p class="cur-hint">${curIcon('blankets')} <b>구름담요</b>는 한정 꿈을 꾸는 데 써요 · 일일 퀘스트·광고·월정액으로 모여요 <button class="btn-link" data-action="cur-info" data-k="blankets">자세히</button></p>
     <div class="pity"><div class="pity-head"><span>천장</span><b class="num">${pity} / ${G.pity}</b></div>${progressBar(pity, G.pity, '천장 진행도')}<span class="small muted">${G.pity - pity}번 더 뽑으면 한정 스킨 확정 · 다음 한정으로 이월돼요</span></div>
     <div class="pull-row">${pullBtns('limited', G)}</div>
     ${ratesTable('limited')}
@@ -1410,6 +1419,14 @@ const featureActions = {
   'rec-day': el => { const u = me(), d = Number(el.dataset.d); state.recDay = d ? addDays(recDay(u), d) : null; render(); },
   'set-tab-nav': el => { state[el.dataset.key] = el.dataset.tab; closeModal(); go(el.dataset.to); },
   'cur-info': el => { const u = me(); if (u && CURRENCY[el.dataset.k]) openModal(curInfoHTML(u, el.dataset.k)); },
+  'guest-send-home': el => { // QA 2026-12-12: 놀러 온 손님 돌려보내기 (오늘만, 도감 기록은 그대로)
+    const u = me(), k = el.dataset.k === 'friend' ? 'friend' : 'guest';
+    const g = k === 'guest' ? guestToday(u) : friendGuestToday(u);
+    if (!g) return closeModal();
+    sendHome(u, k);
+    saveDB(); closeModal(); render();
+    toast(`👋 ${k === 'guest' ? g.name : `${g.nick}네 ${g.cat}`}가 집으로 돌아갔어요. 내일 또 놀러 올지도 몰라요`);
+  },
 
   'check-in': () => {
     const u = me();
@@ -1541,8 +1558,10 @@ const featureActions = {
       const sub = kind === 'guest'
         ? `좋아하는 물건: ${x.needs.map(n => itemById(n).name).join(', ')}${u.dex[id] ? ` · 처음 온 날 ${fmtDateLong(u.dex[id])}` : ''}`
         : `${RANKS[x.rank].name} · ${u.souvenirs[id] || 0}개 모음`;
+      const inRoom = kind === 'guest' && el.dataset.room && guestToday(u) && guestToday(u).id === id;
       return openModal(`<div class="modal-art">${x.emoji}</div><h3>${x.name}</h3><p>${x.story}</p><p class="small muted">${sub}</p>
-        <div class="modal-actions"><button class="btn btn-primary" data-action="close-modal">닫기</button></div>`);
+        ${inRoom ? `<div class="modal-actions two"><button class="btn btn-ghost" data-action="guest-send-home" data-k="guest">👋 집으로 돌려보내기</button><button class="btn btn-primary" data-action="close-modal">더 놀다 가</button></div>`
+        : '<div class="modal-actions"><button class="btn btn-primary" data-action="close-modal">닫기</button></div>'}`);
     }
     const item = kind === 'skin' ? skinById(id) : bgById(id);
     const own = owns(u, item);
@@ -2458,6 +2477,7 @@ function normalizeFriends(u) {
     day: null, sent: {}, got: {},                // 오늘 보낸 것·받은 것 (날이 바뀌면 비워요)
     quest: null, duel: null, duelLog: [], duelResult: null, giftLog: [],
     guestDex: {}, invitedBy: null, invited: 0,
+    fav: [],                                     // ⭐ 즐겨찾기한 친구 (QA 2026-12-12: 친구를 나열만 하지 말고 나눠 보기)
   }, u.friends || {});
 }
 /** 날이 바뀌면 하루 횟수를, 주가 바뀌면 친구 퀘스트를 새로 시작하고, 끝난 대결을 마감해요 */
@@ -2506,6 +2526,7 @@ function removeFriend(u, id) {
   const F = u.friends;
   F.list = F.list.filter(x => x !== id);
   delete F.since[id];
+  F.fav = (F.fav || []).filter(x => x !== id);
   if (F.quest && F.quest.with === id && !F.quest.claimed) F.quest = null; // 짝이 없어지면 이번 주 퀘스트도 없어져요
   if (F.duel && F.duel.with === id) F.duel = null;                      // 진행 중인 대결은 보상 없이 끝나요
   if (u.rivals) { delete u.rivals.inbox[id]; delete u.rivals.out[id]; } // 진행 중인 도전장도 없어져요 (46번)
@@ -2667,6 +2688,7 @@ function friendRanking(u, kind, week = weekKey()) {
 /* ---------- 42번: 친구 고양이가 손님으로 놀러 와요 ---------- */
 function friendGuestToday(u) {
   if (!u.friends) return null; // 친구 방 구경(봇 방)에는 친구 손님이 없어요
+  if (sentHome(u, 'friend')) return null;
   const list = friendBots(u);
   if (!list.length || !chance(`fguest|${u.id}|${dayKey()}`, FRIEND.guestChance)) return null;
   return list[hashStr(`${dayKey()}|fguest|${u.id}`) % list.length];
@@ -2747,12 +2769,20 @@ function friendsListHTML(u) {
         <button class="btn btn-primary btn-sm" data-action="friend-gift-claim" data-id="${g.from}">받기</button></li>`; }).join('')}
     </ul>`}
   </section>`;
-  const list = bots.length ? `<ul class="list fr-list">${bots.map(b => {
+  const fav = F.fav || [];
+  const row = b => {
     const marks = [F.sent.pet.includes(b.id) && '🐾', F.sent.cheer.includes(b.id) && '💪', F.sent.nudge.includes(b.id) && '⏰', F.sent.gift.includes(b.id) && '🎁', F.sent.visit.includes(b.id) && '🏠'].filter(Boolean).join('');
     return `<li><button class="fr-row" data-action="friend-open" data-id="${b.id}">${botAvatar(b)}
       <span class="li-main"><span class="li-title">${b.nick}</span><span class="li-sub">${b.cat} · ${friendStatus(b)}</span></span>
-      ${marks ? `<span class="fr-marks" title="오늘 한 일">${marks}</span>` : ''}</button></li>`;
-  }).join('')}</ul>`
+      ${marks ? `<span class="fr-marks" title="오늘 한 일">${marks}</span>` : ''}</button>
+      <button class="fr-star${fav.includes(b.id) ? ' on' : ''}" data-action="friend-fav" data-id="${b.id}" aria-pressed="${fav.includes(b.id)}" aria-label="${b.nick} 즐겨찾기${fav.includes(b.id) ? ' 풀기' : ''}">${fav.includes(b.id) ? '★' : '☆'}</button></li>`;
+  };
+  // 친구를 '⭐ 즐겨찾기 / 모든 친구'로 나눠 보여 줘요. 즐겨찾기가 없으면 머리말 없이 한 목록이에요
+  const favBots = bots.filter(b => fav.includes(b.id)), restBots = bots.filter(b => !fav.includes(b.id));
+  const list = bots.length ? (favBots.length
+      ? `<p class="fr-group">⭐ 즐겨찾기 <span class="num">${favBots.length}</span></p><ul class="list fr-list">${favBots.map(row).join('')}</ul>
+         ${restBots.length ? `<p class="fr-group">모든 친구 <span class="num">${restBots.length}</span></p><ul class="list fr-list">${restBots.map(row).join('')}</ul>` : ''}`
+      : `<ul class="list fr-list">${bots.map(row).join('')}</ul><p class="small muted fr-favtip">☆를 누르면 자주 노는 친구를 맨 위에 모아 둘 수 있어요</p>`)
     : `<p class="empty">아직 친구가 없어요.</p><button class="btn btn-secondary btn-block" data-action="set-tab" data-key="friendTab" data-tab="add">친구 찾으러 가기</button>`;
   const feed = friendFeed(u);
   // QA 2026-12-12: 다른 앱처럼 친구 목록을 맨 위에, 친구 찾기·초대는 목록 머리의 '친구 추가' 버튼으로
@@ -2882,7 +2912,7 @@ function viewVisit(u) {
     <button class="btn btn-primary btn-block" style="margin-top:12px" data-action="friend-footprint" data-id="${b.id}"${left ? ' disabled' : ''}>${left ? '오늘 발자국을 남겼어요 🐾' : '발자국 남기기 🐾'}</button>
   </section>`;
 }
-function openFriend(id) {
+function openFriend(id, opt = {}) {
   const u = me(), b = botById(id);
   if (!b) return;
   const F = syncFriends(u), friend = isFriend(u, id), done = botDoneToday(b), resting = !done && botRestDay(b, dayKey());
@@ -2903,6 +2933,7 @@ function openFriend(id) {
       ${btn('friend-duel', '⚔️ 대결 신청', !!F.duel)}
       ${btn('rival-send-pick', isOpen(u, 'rival') ? '📜 도전장' : `🔒 도전장 (${lockText('rival')})`, !!u.rivals.out[id] || !isOpen(u, 'rival'))}
     </div>
+    ${opt.room && friendGuestToday(u) && friendGuestToday(u).id === id ? `<p class="fr-sendhome"><button class="btn btn-ghost btn-sm" data-action="guest-send-home" data-k="friend">👋 ${b.cat} 집으로 돌려보내기 <span class="small muted">(오늘만)</span></button></p>` : ''}
     <p class="fr-danger small"><button class="link-btn" data-action="friend-remove" data-id="${id}">친구 끊기</button> · <button class="link-btn" data-action="friend-block" data-id="${id}">차단</button> · <button class="link-btn" data-action="friend-report" data-id="${id}">신고</button></p>
     <div class="modal-actions"><button class="btn btn-ghost" data-action="close-modal">닫기</button></div>`
     : `<div class="modal-actions two"><button class="btn btn-ghost" data-action="close-modal">닫기</button>${F.blocked.includes(id) ? '<button class="btn" disabled>차단함</button>' : btn('friend-add', '친구 맺기', false, 'btn-primary')}</div>`}`);
@@ -2939,11 +2970,19 @@ function friendDone(err, okMsg, sound = 'ok') {
   return true;
 }
 Object.assign(featureActions, {
-  'friend-open': el => openFriend(el.dataset.id),
+  'friend-open': el => openFriend(el.dataset.id, { room: !!el.dataset.room }),
   'friend-add': el => {
     const u = me(), b = botById(el.dataset.id);
     closeModal();
     friendDone(addFriend(u, b.id), `${b.nick}님과 친구가 됐어요!`);
+  },
+  'friend-fav': el => { // ⭐ 즐겨찾기 켜고 끄기
+    const u = me(), F = u.friends, id = el.dataset.id;
+    if (!isFriend(u, id)) return;
+    F.fav = F.fav || [];
+    const on = !F.fav.includes(id);
+    F.fav = on ? [...F.fav, id] : F.fav.filter(x => x !== id);
+    friendDone(null, on ? `⭐ ${botById(id).nick}님을 즐겨찾기에 넣었어요` : '즐겨찾기에서 뺐어요');
   },
   'friend-remove': el => {
     const u = me(), b = botById(el.dataset.id);

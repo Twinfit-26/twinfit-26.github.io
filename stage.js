@@ -1228,7 +1228,7 @@ function openStage(id) {
   const p = u.stage.prefs, rw = clearReward(u, st);
   const opt = (k, v, title, desc) => `<button class="opt${p[k] === v ? ' on' : ''}" data-action="stage-pref" data-k="${k}" data-v="${v}" data-id="${st.id}" aria-pressed="${p[k] === v}"><b>${title}</b><span>${desc}</span></button>`;
   const prefs = st.world === 'in'
-    ? `<p class="opt-title">세는 방법</p><div class="opt-list">
+    ? `<p class="opt-title">공격 세는 방법 <span class="small muted">(운동 1번 = 공격 1번이에요. 그 1번을 무엇으로 셀지 골라요)</span></p><div class="opt-list">
         ${opt('inCount', 'beat', '🎵 화면 박자 따라 하기 (기본)', '박자에 맞춰 하면 한 번마다 공격해요. 폰을 주머니에 넣거나 손에 쥐고 해요 — 폰이 안 움직이면 빗나가요')}
         ${opt('inCount', 'sensor', '📱 동작 센서로 자동 세기', '동작마다 정한 곳(앞주머니·손)에 폰을 두면 저절로 세요. 앞주머니 동작은 처음 한 번 자세를 맞춰요. 휴대폰에서만 돼요')}
       </div>`
@@ -1341,7 +1341,7 @@ function indoorRunHTML(u, r, st) {
       <button class="btn btn-ghost btn-block" data-action="stage-set-end">이번 세트 그만하기</button>
     </div>`;
   })() : r.turn ? turnPanelHTML(r, st) : r.rest && r.rest.faint ? restPanelHTML(u, r) : `${r.rest ? restPanelHTML(u, r) : ''}<p class="idle-warn" data-live="idle" aria-live="polite"></p><div class="move-head"><h3>${r.rest ? '다음 세트 동작' : '공격 동작을 골라요'}</h3>
-      ${ghostLocked(r) ? `<span class="small muted">${r.count === 'sensor' ? '📱 센서' : '🎵 박자'} (고정)</span>` : `<div class="mini-seg" role="group" aria-label="세는 방법">
+      ${ghostLocked(r) ? `<span class="small muted">${r.count === 'sensor' ? '📱 센서' : '🎵 박자'} (고정)</span>` : `<div class="mini-seg" role="group" aria-label="공격 세는 방법">
         <button class="${r.count === 'beat' ? 'on' : ''}" data-action="stage-count" data-v="beat" aria-pressed="${r.count === 'beat'}">🎵 박자</button>
         <button class="${r.count === 'sensor' ? 'on' : ''}" data-action="stage-count" data-v="sensor" aria-pressed="${r.count === 'sensor'}">📱 센서</button>
       </div>`}</div>

@@ -189,6 +189,11 @@ h3 { font-size: 19px; }
 .aa-head img { width: 44px; height: 44px; border-radius: 12px; image-rendering: pixelated; flex: none; }
 .aa-head h3 { font-size: 18px; }
 .aa-head p { margin: 2px 0 0; }
+.fr-sendhome { margin: 10px 0 0; text-align: center; }
+.aa-help { margin-top: 10px; font-size: 13px; color: var(--ink-2); }
+.aa-help summary { cursor: pointer; color: var(--ink-3); text-decoration: underline; text-underline-offset: 3px; width: fit-content; }
+.aa-help ol { margin: 8px 0 0; padding-left: 20px; line-height: 1.55; }
+.aa-help li + li { margin-top: 4px; }
 .aa-beta { display: inline-block; vertical-align: .15em; margin-left: 4px; padding: 1px 8px; border-radius: 999px; background: var(--coin-soft); color: var(--coin-ink); font-family: var(--font-body); font-size: 12px; font-weight: 700; }
 .auth-app a.btn { text-decoration: none; }
 .aa-ios { margin: 0 2px; line-height: 1.5; }
@@ -851,6 +856,10 @@ button.tg-row:active { background: var(--surface-2); }
 .limbus.paid-only { background: var(--blanket-soft); color: var(--blanket-ink); }
 .limbus.open { background: var(--mint-soft); color: var(--mint); }
 .ex-row .limbus { padding: 0; background: none; margin: 2px 0 0; }
+.limbus.paid-only b { color: inherit; }
+/* 뽑기 화면: 이 뽑기에 쓰는 재화 한 줄 설명 (QA 2026-12-12) */
+.cur-hint { margin: -4px 0 12px; font-size: 12.5px; color: var(--ink-2); display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
+.cur-hint .btn-link { padding: 2px 4px; }
 .pity { margin-bottom: 12px; }
 .pity-head { display: flex; justify-content: space-between; font-size: 13px; font-weight: 700; color: var(--ink-2); }
 .pity .mini-bar { background: var(--blanket-soft); margin-bottom: 4px; }
@@ -1158,7 +1167,14 @@ img.full-belly { transform: scaleX(1.12); transform-origin: 50% 100%; animation:
 .room-friend svg { width: 100%; height: 100%; display: block; }
 .fr-ava { width: 40px; height: 40px; border-radius: 50%; overflow: hidden; flex: none; background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--line); display: grid; place-items: center; }
 .fr-ava svg { width: 100%; height: 100%; display: block; }
-.fr-list li { padding: 9px 0; }
+.fr-list li { padding: 9px 0; display: flex; align-items: center; gap: 4px; }
+/* ⭐ 친구 즐겨찾기 (QA 2026-12-12) */
+.fr-star { flex: none; width: 40px; height: 40px; border: 0; background: none; border-radius: 50%; font-size: 20px; line-height: 1; color: var(--ink-3); cursor: pointer; }
+.fr-star.on { color: var(--coin); }
+.fr-star:hover { background: var(--line-soft, rgba(0,0,0,.05)); }
+.fr-group { margin: 6px 0 0; font-size: 12.5px; font-weight: 700; color: var(--ink-2); }
+.fr-group + .fr-list { margin-top: 2px; }
+.fr-favtip { margin: 4px 0 0; }
 .fr-row { display: flex; align-items: center; gap: 12px; width: 100%; border: 0; background: none; padding: 0; text-align: left; color: inherit; font: inherit; }
 .fr-marks { font-size: 14px; letter-spacing: 1px; flex: none; }
 .fr-left { margin: 10px 0 0; }

@@ -79,10 +79,10 @@ const GUIDES = [
     { view: 'walk', sel: '.walk-card', say: '산책이 열렸다냥! 하루에 운동을 20분 하면 나를 산책 보낼 수 있다냥.' },
     { view: 'walk', sel: ['.walk-opts', '.walk-card'], say: '오래 걸을수록 좋은 기념품을 가져올 확률이 높다냥. 다녀오면 짧은 이야기도 들려주겠다냥.' },
     { sel: '#tabbar [data-nav="home"]', do: true, say: '손님 도감도 보여 주겠다냥. \'홈\' 탭을 눌러 보라냥!' },
-    { view: 'home', sel: '.room-card [data-nav="dex"]', say: '내 방 물건에 따라 날마다 다른 손님이 놀러 오고, 방 아래 \'도감\'에 모인다냥. 다 채워 보자냥!' },
+    { view: 'home', sel: '.room-card [data-nav="dex"]', say: '내 방 물건에 따라 날마다 다른 손님이 놀러 오고, 방 아래 \'도감\'에 모인다냥. 손님을 누르면 오늘은 집으로 돌려보낼 수도 있다냥. 다 채워 보자냥!' },
   ] },
   { id: 'stage', tab: 'exercise', name: '스테이지', emoji: '⚔️', unlock: 'stage', view: 'stage', steps: [
-    { view: 'stage', sel: '.seg', enter: () => { state.stageWorld = 'in'; state.stageMode = 'adv'; }, say: '스테이지가 열렸다냥! 운동으로 악몽 몬스터와 싸운다냥. 실내는 제자리 운동인데, 폰을 주머니에 넣거나 손에 쥐고 움직여야 공격이 들어간다냥. 센서로 셀 때는 처음에 똑바로 서서 자세를 맞춘다냥. 야외는 걷기·달리기다냥.' },
+    { view: 'stage', sel: '.seg', enter: () => { state.stageWorld = 'in'; state.stageMode = 'adv'; }, say: '스테이지가 열렸다냥! 운동으로 악몽 몬스터와 싸운다냥. 실내는 제자리 운동 1번이 공격 1번이다냥. 그 1번을 박자 소리에 맞춰 셀지, 폰 센서로 저절로 셀지 스테이지를 열 때 고른다냥(\'공격 세는 방법\'). 어느 쪽이든 폰을 주머니에 넣거나 손에 쥐고 움직여야 공격이 들어간다냥. 야외는 걷기·달리기다냥.' },
     { view: 'stage', sel: '[data-action="set-tab"][data-key="stageWorld"][data-tab="out"]', do: true, say: '\'야외\'를 눌러 보라냥!' },
     { view: 'stage', sel: '.stage-world-desc', say: '야외에선 소리 안내에 맞춰 걷거나 달리면 공격이 들어간다냥.' },
     { view: 'stage', sel: '[data-action="set-tab"][data-key="stageWorld"][data-tab="in"]', do: true, say: '다시 \'실내\'로 돌아오라냥.' },
@@ -91,7 +91,7 @@ const GUIDES = [
     { view: 'stage', sel: ['.daily-card', '.seg'], say: '오늘의 스테이지는 하루 한 번 코인을 더 준다냥. 세트 사이에 쉬는 동안엔 몬스터도 기다려 준다냥!' },
   ] },
   { id: 'friends', tab: 'together', name: '친구', emoji: '💌', unlock: 'friends', view: 'friends', steps: [
-    { view: 'friends', sel: '.seg', enter: () => { state.friendTab = 'list'; }, say: '친구가 열렸다냥! 친구 고양이를 쓰다듬거나 응원하고, 방에 놀러 갈 수 있다냥.' },
+    { view: 'friends', sel: '.seg', enter: () => { state.friendTab = 'list'; }, say: '친구가 열렸다냥! 친구 고양이를 쓰다듬거나 응원하고, 방에 놀러 갈 수 있다냥. 자주 노는 친구는 ☆를 눌러 즐겨찾기에 모아 두면 맨 위에 보인다냥.' },
     { view: 'friends', sel: '[data-action="set-tab"][data-key="friendTab"][data-tab="add"]', do: true, say: '친구 목록 위 \'＋ 친구 추가\'를 눌러 보라냥.' },
     { view: 'friends', sel: ['.fr-code', '.fr-back'], say: '이게 네 친구 코드다냥. 코드나 닉네임으로 친구를 맺고, 초대해서 가입하면 둘 다 구름담요를 받는다냥.' },
     { view: 'friends', sel: '.fr-back', do: true, say: '\'‹ 친구 목록으로\'를 눌러 돌아오라냥.' },

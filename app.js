@@ -651,7 +651,8 @@ function updateLive() {
    - 공개 레포 Twinfit-26/twinfit-26.github.io 의 '최신 릴리스'에 올린 파일로 연결해요.
      새 APK를 올릴 때 파일 이름을 그대로 두면 주소를 안 바꿔도 돼요. 버전·용량 글자만 고쳐요.
    - 카드: 앱 아이콘 + '안드로이드 앱 베타' + 'APK · 용량 · 버전' + 'Android용 다운로드' 버튼.
-   - 앱 안(isNativeApp)에서는 칸을 숨겨요. 아이폰에서는 버튼 대신 홈 화면 추가 안내를 보여요. */
+   - 앱 안(isNativeApp)에서는 칸을 숨겨요. 아이폰에서는 버튼 대신 홈 화면 추가 안내를 보여요.
+   - 버튼 아래 '설치가 막히면?'은 접어 둔 도움말이에요(QA 2026-12-12: 삼성 자동 차단에 막힘). */
 const ANDROID_APK = {
   url: 'https://github.com/Twinfit-26/twinfit-26.github.io/releases/latest/download/twinfit-android.apk',
   version: '0.1.0-beta.3',
@@ -669,6 +670,13 @@ function androidAppCard() {
         <div><h3>안드로이드 앱 <span class="aa-beta">베타</span></h3><p class="small muted">APK · ${ANDROID_APK.size} · v${ANDROID_APK.version}</p></div>
       </div>
       ${action}
+      ${ios ? '' : `<details class="aa-help"><summary>설치가 막히면?</summary>
+        <ol class="small">
+          <li>받은 파일을 열 때 <b>'출처를 알 수 없는 앱 설치'</b>를 허용하라고 하면 허용해요.</li>
+          <li>삼성 휴대폰에서 '설치가 차단됨'이 뜨면 <b>설정 › 보안 및 개인정보 보호 › 자동 차단</b>을 잠시 끄고 설치한 뒤 다시 켜요.</li>
+          <li>'Play 프로텍트' 경고가 뜨면 '그래도 설치'를 눌러요. 테스트용 베타라 스토어 검사를 거치지 않았어요.</li>
+          <li>이미 깔려 있으면 그 위에 업데이트돼요. 기록은 그대로예요.</li>
+        </ol></details>`}
     </section>`;
 }
 function viewAuth() {
