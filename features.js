@@ -1829,9 +1829,13 @@ document.addEventListener('keydown', e => {
    sw.js 가 파일을 저장해 둬서 인터넷이 없어도 열려요. http(s) 주소에서만 동작해요 (file:// 은 안 돼요).
    --------------------------------------------------------- */
 const pwa = { prompt: null, reg: null, sent: '' };
-const isStandalone = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+/** 안드로이드 앱(Capacitor)으로 열렸는지. 앱은 window.Capacitor 를 스스로 넣어 줘요. */
+const isNativeApp = () => !!(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform());
+const isStandalone = () => isNativeApp() || window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 function registerSW() {
   if (!('serviceWorker' in navigator) || !/^https?:$/.test(location.protocol)) return;
+  // 안드로이드 앱은 파일이 이미 앱 안에 있어요. 서비스 워커 캐시가 앱을 업데이트해도 예전 파일을 보여 줄 수 있어서 쓰지 않아요.
+  if (isNativeApp()) return;
   navigator.serviceWorker.register('sw.js').then(reg => {
     pwa.reg = reg;
     const u = me();
@@ -1938,7 +1942,15 @@ function backupCard(u) {
     <p class="small muted" style="margin:10px 0 0">백업 파일에는 비밀번호 확인용 값이 들어 있어요. 다른 사람에게 보내지 마세요.</p>
   </section>`;
 }
-function downloadJSON(obj, name) {
+/** 파일 내려받기. 안드로이드 앱의 웹 화면(WebView)은 내려받기를 못 해서, 파일을 만든 뒤 공유 창으로 넘겨요.
+ *  돌려주는 값: 'download'(브라우저 내려받기) · 'shared'(앱 공유 창을 띄움). 공유 창을 그냥 닫으면 Error 를 던져요. */
+async function downloadJSON(obj, name) {
+  if (isNativeApp()) {
+    const cap = window.Capacitor;
+    const { uri } = await cap.nativePromise('Filesystem', 'writeFile', { path: name, data: JSON.stringify(obj), directory: 'CACHE', encoding: 'utf8' });
+    await cap.nativePromise('Share', 'share', { title: '트윈핏 기록 백업', files: [uri], dialogTitle: '백업 파일을 저장하거나 보낼 곳을 고르세요' });
+    return 'shared';
+  }
   const blob = new Blob([JSON.stringify(obj)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -1946,16 +1958,19 @@ function downloadJSON(obj, name) {
   document.body.appendChild(a);
   a.click();
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  return 'download';
 }
 const readFileText = file => (file.text ? file.text() : new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsText(file); }));
 Object.assign(featureActions, {
-  'export-data': () => {
+  'export-data': async () => {
     const u = me();
+    let how;
+    try { how = await downloadJSON(backupPayload(u), `twinfit-backup-${u.id}-${dayKey().replace(/-/g, '')}.json`); }
+    catch (e) { toast('백업 파일을 저장하지 않았어요'); return; } // 앱 공유 창을 닫았거나 파일을 못 만들었어요
     u.lastBackup = now();
     saveDB();
-    downloadJSON(backupPayload(u), `twinfit-backup-${u.id}-${dayKey().replace(/-/g, '')}.json`);
     render();
-    toast('백업 파일을 내려받았어요 📤');
+    toast(how === 'shared' ? '백업 파일을 넘겼어요. 드라이브나 내 파일에 저장해 두세요 📤' : '백업 파일을 내려받았어요 📤');
   },
 });
 Object.assign(featureChanges, {
