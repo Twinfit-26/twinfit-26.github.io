@@ -130,7 +130,7 @@ function newUser(id, pwHash, start, target) {
   return u;
 }
 
-const DEMO_VERSION = 9; // 체험 계정 내용이 바뀌면 올려요. 예전 체험 계정은 새로 만들어요 (로그인된 채여도 시작할 때 바꿔요).
+const DEMO_VERSION = 10; // 체험 계정 내용이 바뀌면 올려요. 예전 체험 계정은 새로 만들어요 (로그인된 채여도 시작할 때 바꿔요).
 function makeDemoUser() {
   const day = 86400000, t = now();
   const weights = [80, 79.2, 78.6, 77.5, 76.9, 75.8, 74.9, 73.6, 72.5, 71.2];
@@ -460,7 +460,7 @@ const coinIcon = () => `<span class="coin-icon" aria-hidden="true">${PAW_SVG}</s
 /* ---------------------------------------------------------
    6. 화면 전환
    --------------------------------------------------------- */
-const state = { view: 'auth', prevView: null, authTab: 'login', lastStage: null, dreamTab: 'gacha', shopTab: 'coin', pendingPhoto: null, levelUps: [] };
+const state = { view: 'auth', prevView: null, authTab: 'login', lastStage: null, dreamTab: 'gacha', shopTab: 'coin', pendingPhoto: null, levelUps: [], careOpen: false, careSay: null, careFx: null, bondChange: null, greetUntil: 0, greetFx: false };
 let tickTimer = null;
 // 하단 탭 5개 + 탭이 없는 하위 화면 (UI 개선 3단계 A안: 상점은 꿈 탭 안 칸으로, 친구·리그·레이드는 함께 탭으로)
 const TABS = [['home', '홈'], ['exercise', '운동'], ['record', '기록'], ['together', '함께'], ['dream', '꿈']];
@@ -620,7 +620,7 @@ function afterRender(u) {
     tickTimer = setInterval(updateLive, 250);
   }
   if (state.view === 'record') drawChart(u);
-  if (state.view === 'home') noteGuest(u);
+  if (state.view === 'home') { noteGuest(u); careAfterHome(u); } // 59·52번: 단계 변화·배고픔 경고, 61번: 날씨 새로 받기
 }
 
 function updateLive() {
@@ -744,7 +744,8 @@ function viewHome(u) {
   const owned = ITEMS.filter(it => it.slot && (u.inventory[it.id] || 0) > 0);
   const mood = moodOf(u);
   const ws = walkState(u);
-  const bubble = ws === 'out' ? '헬냥이는 산책 중이에요. 곧 돌아온다냥!' : ws === 'back' ? '다녀왔다냥! 선물 가져왔다냥 🎁' : restToday(u) ? restLine() : mood ? mood.msg : st.msg; // 55번 휴식일 대사
+  careBeforeHome(u); // 59·60·52번: 포만감·친밀도를 지금까지 계산하고, 단계 변화·첫 인사를 정해요
+  const bubble = homeBubble(u, ws, mood, st); // 말풍선 순서: 돌봄 반응 > 단계 변화 > 배고픔 > 산책 > 휴식일 > 첫 인사 > 평소 (care.js)
 
   return `
   ${appBar(u)}
@@ -752,7 +753,6 @@ function viewHome(u) {
     <div><p class="hello">안녕하세요, <b>${esc(u.id)}</b>님</p><h2 class="stage-name">${st.name}</h2></div>
     ${mood ? `<span class="mood-chip" title="오늘 식단·물에 따른 기분">${mood.emoji} ${mood.name}</span>` : ''}
   </header>
-  ${levelChip(u)}
   ${u.active ? activeBanner(u) : ''}
   ${u.stageRun ? stageBanner(u) : ''}
   <section class="card room-card home-room">
@@ -923,6 +923,7 @@ function coinStoreHTML(u) {
         ? `<button class="btn" disabled>${fmtInt(SHIELD.price - u.coins)}코인 부족</button>`
         : '<button class="btn btn-primary" data-action="buy-shield">구매하기</button>'}
     </article>
+    ${careStoreHTML(u)}
   </div>
   <p class="store-tip">코인은 운동·퀘스트·출석·산책으로 모을 수 있어요 · 1kcal = 1코인</p>`;
 }

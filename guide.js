@@ -64,6 +64,13 @@ const GUIDES = [
     { view: 'home', sel: '[data-action="log-weight"]', say: '체중은 운동해도 저절로 바뀌지 않는다냥. 가끔 재서 여기 기록해 주면 나도 함께 변한다냥! 체중 그래프는 기록 탭 맨 위에 있다냥.' },
     { view: 'home', say: '기본은 여기까지다냥! 레벨이 오를 때마다 새 기능을 하나씩 알려 주겠다냥. 다시 보고 싶으면 내 얼굴을 눌러서 › 헬냥이 안내서에서 골라 보라냥.' },
   ] },
+  // 59·60·52·70번 돌봄·친밀도 (2026-12-13): 홈에 처음부터 있어서 해금 없이, 홈에 들어갈 때 저절로 떠요
+  { id: 'care', tab: 'home', name: '돌봄·친밀도', emoji: '💕', view: 'home', steps: [
+    { view: 'home', sel: '.care-card', enter: () => { state.careOpen = false; }, say: '여기가 내 상태다냥! 🍚는 배부른 정도, 얼굴은 기분, 하트는 너와 나의 친밀도다냥. 레벨을 누르면 내 정보로 간다냥.' },
+    { view: 'home', sel: '.cat-btn', do: true, skipIf: () => state.careOpen || !document.querySelector('.cat-btn'), say: '나를 눌러 보라냥!' },
+    { view: 'home', sel: ['.care-ring', '.room-card'], skipIf: () => !document.querySelector('.care-ring'), say: '밥은 네가 식단을 기록하면 나도 같이 먹는다냥. 아침 8시·점심 12시·저녁 6시가 지나면 배가 고파진다냥. 사료·간식은 상점에서 코인으로 사서 줄 수 있고, 쓰다듬거나 장난감으로 놀아 주면 친밀도가 오른다냥!' },
+    { view: 'home', sel: '.care-hearts', say: '배고픈 채로 두면 친밀도가 줄고, 단계도 내려간다냥… 하트가 깨져서 깜빡이면 밥을 챙겨 달라냥! 하트를 누르면 단계마다 내가 뭘 하는지 볼 수 있다냥.' },
+  ] },
   // 상점은 UI 개선 3단계부터 꿈 탭의 '상점' 칸이에요: when 이 참일 때(상점 칸을 볼 때)만 저절로 떠요
   { id: 'shop', tab: 'dream', name: '상점과 재화', emoji: '🛍️', view: 'dream', when: () => state.dreamTab === 'shop', steps: [
     { view: 'dream', sel: '.wallet', enter: () => { state.dreamTab = 'shop'; state.shopTab = 'coin'; }, say: '재화는 세 가지다냥. 코인은 운동으로, 구름담요는 퀘스트·광고·결제로, 꿈조각은 뽑기에서 겹친 꿈으로 모인다냥. 헷갈리면 위쪽 재화를 하나씩 눌러 보라냥, 어디서 얻고 어디에 쓰는지 알려 주고 상점으로 바로 데려다준다냥!' },

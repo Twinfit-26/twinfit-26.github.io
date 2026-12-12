@@ -1617,3 +1617,138 @@ body.tour-free #tabbar { z-index: 46; }
 /* 화면 오류 칸 (render 가 실패했을 때, app.js renderCrash) */
 .crash-card { text-align: center; margin-top: 24px; }
 .crash-card .action-row { margin-top: 14px; }
+
+/* =========================================================
+   59·60·52·70번 돌봄 · 상태 카드 · 친밀도 (care.js, 2026-12-13)
+   상태 카드는 방 왼쪽 위, 고양이를 누르면 돌봄 버튼이 고양이 둘레에 펼쳐져요.
+   단계별 새 자세 그림(비비기·꾹꾹이·배 보이기)이 아직 없어서, 지금은 움직임 효과로 보여줘요.
+   그림과 겹치지 않게 transform 대신 translate·rotate·scale 속성으로 움직여요.
+   ========================================================= */
+.care-card {
+  position: absolute; left: 3%; top: 4%; z-index: 3; width: 36%; min-width: 128px; max-width: 170px;
+  display: grid; gap: 3px; padding: 6px 8px; border-radius: 12px;
+  background: rgba(255, 255, 255, .82); box-shadow: 0 2px 8px rgba(91, 58, 41, .12); backdrop-filter: blur(2px);
+  font-size: 11px; line-height: 1.2; color: var(--ink);
+}
+.care-card .cc-lv, .care-card .care-hearts { all: unset; display: flex; align-items: center; gap: 6px; cursor: pointer; border-radius: 6px; }
+.care-card .cc-lv:focus-visible, .care-card .care-hearts:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.care-card .cc-lv b { font-size: 12px; min-width: 34px; }
+.cc-row { display: flex; align-items: center; gap: 6px; }
+.cc-row > span:first-child { width: 16px; text-align: center; font-size: 12px; }
+.cc-bar { flex: 1; height: 6px; border-radius: 99px; background: rgba(91, 58, 41, .12); overflow: hidden; }
+.cc-bar i { display: block; height: 100%; border-radius: inherit; background: var(--mint); transition: width .4s; }
+.cc-bar.xp i { background: #8E7CE6; }
+.cc-bar.full i { background: #F2A33A; }
+.cc-bar.full.low i { background: #E5584B; }
+.cc-bar.mood i { background: #F07FA5; }
+.care-hearts .ht { font-style: normal; font-size: 13px; color: #E86A8E; letter-spacing: -1px; }
+.care-hearts .ht:not(.on) { color: rgba(232, 106, 142, .45); }
+.care-hearts .ht.broken { animation: heart-blink 1s ease-in-out infinite; }
+.care-hearts .cc-name { margin-left: 2px; font-weight: 800; font-size: 11px; color: var(--ink-2); }
+.care-card.danger { box-shadow: 0 0 0 2px #E5584B, 0 2px 8px rgba(229, 88, 75, .25); }
+@keyframes heart-blink { 50% { opacity: .25; } }
+[data-theme="dark"] .care-card { background: rgba(40, 32, 30, .82); }
+
+/* 고양이 단추 (cat-slot 자리·크기는 그대로) */
+.room .cat-btn { border: 0; padding: 0; margin: 0; background: transparent; cursor: pointer; font: inherit; color: inherit; -webkit-tap-highlight-color: transparent; }
+.room .cat-btn:focus-visible { outline: 3px solid var(--accent); outline-offset: -6px; border-radius: 18px; }
+/* 1 낯가림: 방 구석(왼쪽)에 조금 작게. 누르면 움찔 */
+.room .cat-btn.bond-1 { left: 31%; scale: .86; transform-origin: 50% 100%; }
+/* 2 관심: 살랑살랑 (꼬리 대신 몸을 살짝 흔들어요) */
+.room .cat-btn.bond-2 > * { animation: bond-sway 3.6s ease-in-out infinite; transform-origin: 50% 100%; }
+/* 3 친구: 가끔 골골송 ♪ */
+.room .cat-btn.bond-3::after, .room .cat-btn.bond-4::after, .room .cat-btn.bond-5::after {
+  content: "♪"; position: absolute; right: 18%; top: 18%; font-size: 20px; color: #E86A8E; opacity: 0; pointer-events: none;
+  animation: bond-note 6s ease-out infinite;
+}
+/* 4 단짝: 꾹꾹이 (발을 누르듯 아래위로) */
+.room .cat-btn.bond-4 > * { animation: bond-knead 2.4s ease-in-out infinite; transform-origin: 50% 100%; }
+/* 5 가족: 하트 + 느긋하게 기지개 */
+.room .cat-btn.bond-5::after { content: "💕"; font-size: 18px; }
+.room .cat-btn.bond-5 > * { animation: bond-stretch 5s ease-in-out infinite; transform-origin: 50% 100%; }
+@keyframes bond-sway { 0%, 100% { rotate: 0deg; } 30% { rotate: -1.6deg; } 60% { rotate: 1.6deg; } }
+@keyframes bond-knead { 0%, 100% { scale: 1 1; } 25% { scale: 1.02 .975; } 50% { scale: 1 1; } 75% { scale: 1.02 .975; } }
+@keyframes bond-stretch { 0%, 70%, 100% { scale: 1 1; } 80% { scale: 1.05 .95; } 90% { scale: .98 1.03; } }
+@keyframes bond-note { 0%, 60% { opacity: 0; translate: 0 0; } 70% { opacity: 1; } 100% { opacity: 0; translate: 10px -30px; } }
+/* 방금 한 돌봄 효과 */
+.room .cat-btn.fx-flinch > * { animation: fx-flinch .5s ease-out; }
+.room .cat-btn.fx-pet > * { animation: fx-tilt .9s ease-in-out; transform-origin: 50% 100%; }
+.room .cat-btn.fx-purr > * { animation: fx-rub 1.2s ease-in-out; transform-origin: 50% 100%; }
+.room .cat-btn.fx-play > * { animation: fx-hop .45s ease-in-out 3; transform-origin: 50% 100%; }
+.room .cat-btn.fx-eat > * { animation: fx-eat .35s ease-in-out 4; transform-origin: 50% 100%; }
+.room .cat-btn.fx-greet > * { animation: fx-greet 1.2s cubic-bezier(.34, 1.56, .64, 1); transform-origin: 50% 100%; }
+@keyframes fx-flinch { 20% { translate: -8% 0; scale: .95 1.03; } 60% { translate: -4% 0; } 100% { translate: 0 0; scale: 1; } }
+@keyframes fx-tilt { 30% { rotate: -6deg; } 70% { rotate: 4deg; } 100% { rotate: 0deg; } }
+@keyframes fx-rub { 25% { rotate: 5deg; translate: 3% 0; } 50% { rotate: -3deg; translate: -2% 0; } 75% { rotate: 4deg; translate: 2% 0; } 100% { rotate: 0deg; translate: 0 0; } }
+@keyframes fx-hop { 50% { translate: 0 -8%; scale: 1.02 .98; } }
+@keyframes fx-eat { 50% { translate: 0 2%; scale: 1.01 .98; } }
+@keyframes fx-greet { 0% { translate: 0 -10%; scale: .9; } 60% { translate: 0 0; scale: 1.06 .95; } 100% { scale: 1; } }
+.care-pop { position: absolute; left: 50%; top: 10%; translate: -50% 0; font-size: 26px; pointer-events: none; animation: care-pop 1.4s ease-out forwards; }
+.care-pop b { position: absolute; left: 70%; top: 30%; font-size: 18px; font-weight: 400; animation: care-pop 1.4s .2s ease-out forwards; opacity: 0; }
+@keyframes care-pop { 0% { opacity: 0; translate: -50% 10px; } 20% { opacity: 1; } 100% { opacity: 0; translate: -50% -46px; } }
+
+/* 돌봄 버튼: 고양이 둘레 */
+.care-ring { position: absolute; inset: 0; z-index: 4; pointer-events: none; }
+.cr-btn {
+  position: absolute; pointer-events: auto; width: 60px; min-height: 60px; padding: 6px 2px 5px;
+  display: grid; justify-items: center; align-content: center; gap: 1px;
+  border: 0; border-radius: 18px; background: var(--surface); color: var(--ink); cursor: pointer;
+  box-shadow: 0 3px 10px rgba(91, 58, 41, .2); font: inherit; animation: cr-in .28s cubic-bezier(.34, 1.56, .64, 1) both;
+}
+.cr-btn > span { font-size: 22px; line-height: 1; }
+.cr-btn b { font-size: 11px; font-weight: 800; }
+.cr-btn small { font-size: 10px; color: var(--ink-3); }
+.cr-btn:active { scale: .94; }
+.cr-btn:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.cr-meal  { left: 4%;  top: 44%; animation-delay: 0s; }
+.cr-feed  { left: 8%;  top: 70%; animation-delay: .04s; }
+.cr-pet   { right: 4%; top: 44%; animation-delay: .08s; }
+.cr-snack { right: 8%; top: 70%; animation-delay: .12s; }
+.cr-play  { left: 50%; top: 2%; translate: -50% 0; animation-delay: .16s; }
+@keyframes cr-in { from { opacity: 0; scale: .4; } to { opacity: 1; scale: 1; } }
+
+/* 친밀도 자세히 창 */
+.bond-steps { list-style: none; padding: 0; margin: 10px 0; display: grid; gap: 6px; text-align: left; }
+.bond-steps li { padding: 8px 10px; border-radius: 10px; background: var(--surface-2); color: var(--ink-3); }
+.bond-steps li.on { color: var(--ink); background: #FDEBF1; }
+.bond-steps li b { color: inherit; }
+[data-theme="dark"] .bond-steps li.on { background: rgba(232, 106, 142, .18); }
+.bond-today { text-align: left; background: var(--surface-2); border-radius: 10px; padding: 8px 10px; margin: 8px 0; }
+.warn-line { color: #C93D3D; font-weight: 700; }
+
+/* =========================================================
+   61번 창밖 실제 날씨 (weather.js) — 배경 스킨별 날씨 그림이 생기기 전까지는 효과만 더해요
+   ========================================================= */
+.room.wx { --wx-sky: var(--sky); --wx-fx: linear-gradient(transparent, transparent); }
+.room.wx.wx-cloudy { --wx-sky: linear-gradient(#AEB8C4, #DCE2E8); }
+.room.wx.wx-rain { --wx-sky: linear-gradient(#7E8C9C, #B9C3CE); --wx-fx: repeating-linear-gradient(105deg, transparent 0 7px, rgba(255, 255, 255, .7) 7px 8px); }
+.room.wx.wx-snow { --wx-sky: linear-gradient(#C9D4E0, #F1F5FA); --wx-fx: radial-gradient(#fff 1.6px, transparent 2.2px); }
+.room.wx.tod-dusk { --wx-sky: linear-gradient(#FF9A6B, #FFC98F 55%, #E8B4D8); }
+.room.wx.tod-night { --wx-sky: radial-gradient(#FFF6C8 1px, transparent 1.6px) 3px 5px / 16px 14px, linear-gradient(#0D1330, #29335F); }
+.room.wx.tod-night.wx-cloudy, .room.wx.tod-night.wx-rain, .room.wx.tod-night.wx-snow { --wx-sky: linear-gradient(#141A33, #3A4160); }
+.room.wx .window { background: var(--wx-fx) 0 0 / 14px 14px, var(--wx-sky); }
+.room.wx.wx-rain .window, .room.wx.wx-snow .window { animation: wx-fall .7s linear infinite; }
+.room.wx.wx-snow .window { animation-duration: 3s; }
+@keyframes wx-fall { from { background-position: 0 0, 0 0; } to { background-position: -4px 14px, 0 0; } }
+.room.wx-dust .window { filter: sepia(.55) saturate(.7) blur(.5px); }
+.room.wx-dust::before { content: ""; position: absolute; inset: 0; background: rgba(214, 190, 140, .14); pointer-events: none; z-index: 2; }
+/* 방 안 효과: 비·눈이 흩날리고, 밤에는 방이 어두워지고 조명이 켜져요 */
+.wx-fx { position: absolute; inset: 0; pointer-events: none; z-index: 2; opacity: .28; }
+.wx-fx-rain { background: repeating-linear-gradient(105deg, transparent 0 22px, rgba(120, 150, 190, .9) 22px 23px) 0 0 / 40px 40px; animation: wx-room-rain .6s linear infinite; }
+.wx-fx-snow { background: radial-gradient(#fff 2px, transparent 2.6px) 0 0 / 34px 34px, radial-gradient(#fff 1.4px, transparent 2px) 12px 17px / 26px 26px; opacity: .7; animation: wx-room-snow 5s linear infinite; }
+@keyframes wx-room-rain { to { background-position: -8px 40px; } }
+@keyframes wx-room-snow { to { background-position: 10px 34px, -6px 43px; } }
+.room.wx.tod-night::after { content: ""; position: absolute; inset: 0; pointer-events: none; z-index: 2; background: radial-gradient(circle at 50% 30%, rgba(255, 210, 130, .22), rgba(12, 16, 44, .34) 70%); }
+.room.wx.tod-dusk::after { content: ""; position: absolute; inset: 0; pointer-events: none; z-index: 2; background: linear-gradient(rgba(255, 150, 90, .08), rgba(200, 120, 160, .1)); }
+.wx-tag { position: absolute; right: 7%; top: 35%; z-index: 3; padding: 2px 7px; border-radius: 99px; background: rgba(255, 255, 255, .85); font-size: 11px; font-weight: 800; color: var(--ink-2); pointer-events: none; }
+[data-theme="dark"] .wx-tag { background: rgba(40, 32, 30, .85); }
+.wx-status { display: block; margin-top: 4px; color: var(--mint); font-weight: 700; }
+.wx-credit { margin: 6px 0 0; }
+
+@media (prefers-reduced-motion: reduce) {
+  .room .cat-btn > *, .room .cat-btn::after, .care-pop, .care-pop b, .cr-btn, .care-hearts .ht.broken,
+  .room.wx .window, .wx-fx { animation: none !important; }
+}
+/* 상태 카드가 왼쪽 위를 덮으니, 그 자리의 벽 물건은 카드 아래로 내려요 (직접 옮긴 물건은 그대로) */
+.room:has(.care-card) .room-item.slot-wall { top: 44%; left: 4%; width: 13%; }
+.room:has(.care-card) .room-item.slot-wall2 { top: 44%; left: 18%; width: 11%; }

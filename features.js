@@ -82,6 +82,7 @@ function normalizeExtra(u) {
   normalizeRaids(u);   // 24·50번 협동 레이드·그룹 (raids.js)
   normalizeRest(u);    // 55번 휴식일 (rest.js)
   normalizeGuide(u);   // 기능 해금 · 헬냥이 안내서 (guide.js)
+  normalizeCare(u);    // 59·60·52번 돌봄·포만감·친밀도 (care.js)
 }
 /* 경험치가 생기기 전의 기록으로 경험치를 계산해요 (운동 시간 + 출석·식단·일기) */
 function backfillExp(u) {
@@ -140,6 +141,8 @@ function seedDemoExtra(u) {
   u.rest.prompted = true;
   u.exp = backfillExp(u) + 2600; // 체험 계정은 레벨 6쯤에서 시작해요
   u.lvRewarded = levelInfo(u.exp).level;
+  // 59·60·52번: 친밀도 '친구'(420점), 포만감 60, 사료 2·간식 1개 (지금부터 계산해요)
+  Object.assign(u.care, { full: 60, bond: 420, at: t, shown: bondStageOf(420), food: { feed: 2, snack: 1 } });
 }
 
 /* ---------------------------------------------------------
@@ -415,6 +418,8 @@ function statsIn(u, [from, to]) {
     exMin: ws.reduce((s, w) => s + w.sec, 0) / 60,
     kcal: ws.reduce((s, w) => s + w.kcal, 0),
     exDays: new Set(ws.map(w => dayKey(w.t))).size,
+    exInMin: ws.filter(w => EX_PLACE[w.type] === 'in').reduce((s, w) => s + w.sec, 0) / 60,   // 61번 날씨 퀘스트
+    exOutMin: ws.filter(w => EX_PLACE[w.type] === 'out').reduce((s, w) => s + w.sec, 0) / 60,
     meals, diary, water, appActions: meals + diary + water,
   };
 }
@@ -422,7 +427,7 @@ const todayStats = u => statsIn(u, rangeOfDay(dayKey()));
 function dailyQuests(u) {
   if (u && restToday(u)) return restQuests(); // 55번: 휴식일에는 가벼운 휴식 퀘스트
   const idx = Math.abs(daysBetween('2026-01-01', dayKey())) % DAILY_APP_QUESTS.length;
-  return [...DAILY_QUESTS, DAILY_APP_QUESTS[idx]];
+  return [...DAILY_QUESTS, weatherQuestFor(u, DAILY_APP_QUESTS[idx])]; // 61번: 날씨에 따라 이 자리가 날씨 퀘스트로 바뀌어요
 }
 function questRows(u) {
   syncDay(u);
@@ -726,10 +731,17 @@ function roomHTML(u, p, pop) {
   };
   const mood = moodOf(u);
   const nap = u.rest ? restToday(u) : !!u.napping; // 55번 휴식일: 하루 종일 낮잠 (봇 친구 방은 napping)
+  const mine = careable(u) && !editing; // 59·70번: 내 방에서는 고양이를 누르면 돌봄 버튼이 펼쳐져요
+  const catInner = `${catArt(p.stage, { skin: equippedSkin(u), full: mood && mood.full })}${nap ? '<span class="nap-z" aria-hidden="true">💤</span>' : ''}${mine ? careFxHTML() : ''}`;
+  const catCls = `cat-slot${pop ? ' pop' : ''}${nap ? ' napping' : ''}${equippedSkin(u).id === 'basic' ? blendCls(ASSETS.cat[p.stage]) : ''}`;
   const cat = ws === 'out'
     ? `<div class="away-sign"><span aria-hidden="true">🐾</span><b>산책 중</b><span class="num" data-live="walk">${fmtLeft(walkEnd(u) - now())}</span></div>`
-    : `<div class="cat-slot${pop ? ' pop' : ''}${nap ? ' napping' : ''}${equippedSkin(u).id === 'basic' ? blendCls(ASSETS.cat[p.stage]) : ''}">${catArt(p.stage, { skin: equippedSkin(u), full: mood && mood.full })}${nap ? '<span class="nap-z" aria-hidden="true">💤</span>' : ''}</div>`;
-  return `<div class="room bg-${bg.id}${editing ? ' editing' : ''}" ${editing ? 'role="group" aria-label="냥이 방 꾸미기: 물건을 끌어서 옮겨요"' : `role="img" aria-label="${esc(label)}"`} data-room>
+    : mine
+      ? `<button type="button" class="${catCls}${careCatCls(u)}" data-action="care-toggle" aria-expanded="${!!state.careOpen}" aria-label="헬냥이 돌보기: 밥·사료·간식·쓰다듬기·놀아주기">${catInner}</button>`
+      : `<div class="${catCls}">${catInner}</div>`;
+  const wxLabel = careable(u) ? weatherLabel() : '';
+  return `<div class="room bg-${bg.id}${editing ? ' editing' : ''}${careable(u) ? weatherRoomCls() : ''}" ${editing ? 'role="group" aria-label="냥이 방 꾸미기: 물건을 끌어서 옮겨요"' : `role="${mine ? 'group' : 'img'}" aria-label="${esc(label)}${wxLabel ? ', 창밖 ' + esc(wxLabel) : ''}"`} data-room>
+      ${careable(u) ? weatherFxHTML() : ''}
       <div class="window"></div>
       <div class="shelf"></div>
       ${mobile ? `<div class="room-mobile" title="${mobile.name}">${mobile.emoji}</div>` : ''}
@@ -742,6 +754,8 @@ function roomHTML(u, p, pop) {
       ${guest && ws !== 'out' ? `<button class="room-guest" data-action="detail" data-kind="guest" data-id="${guest.id}" data-room="1" title="${esc(guest.name)}">${guest.emoji}</button>` : ''}
       ${fguest && ws !== 'out' ? `<button class="room-friend" data-action="friend-open" data-id="${fguest.id}" data-room="1" aria-label="놀러 온 친구 고양이: ${fguest.nick}네 ${fguest.cat}">${catSVG(fguest.stage, { skin: skinById(fguest.skin) })}</button>` : ''}
       ${ws === 'back' ? '<button class="room-gift" data-nav="walk" aria-label="산책 선물 받기">🎁</button>' : ''}
+      ${mine ? careCardHTML(u) : ''}
+      ${mine && ws !== 'out' ? careRingHTML(u) : ''}
     </div>`;
 }
 /* 손님이 처음 오면 도감에 등록해요 (홈을 그린 뒤 호출) */
@@ -1322,6 +1336,7 @@ function viewSettings(u) {
     <div class="card-head"><h3>알림</h3></div>
     <label class="switch-row"><span><b>운동 알림</b><span class="small muted">그날 운동을 안 했으면 정한 시각에 알려줘요. 앱이 열려 있을 때는 정확히, 설치한 앱(크롬)에서는 닫혀 있어도 브라우저가 정한 때에 알려줄 수 있어요</span></span><input type="checkbox" class="switch" data-change="notify"${s.notify ? ' checked' : ''}></label>
     ${s.notify ? `<label class="field" style="margin-top:10px"><span>알림 시각</span><input type="time" value="${esc(s.notifyAt)}" data-change="notify-at"></label>` : ''}
+    ${careNotifyRow(u)}
   </section>
   ${restCard(u)}
   ${installCard()}
@@ -1332,6 +1347,7 @@ function viewSettings(u) {
       `<button type="button" role="radio" aria-checked="${(db.theme || 'system') === id}" class="${(db.theme || 'system') === id ? 'on' : ''}" data-action="set-theme" data-val="${id}">${label}</button>`).join('')}</div>
     <p class="small muted" style="margin:-8px 0 0">이 브라우저의 모든 계정에 적용돼요.</p>
     ${fullscreenRow()}
+    ${weatherRow()}
   </section>
   <section class="card">
     <div class="card-head"><h3>몸 정보 보여주기</h3></div>
@@ -1656,7 +1672,7 @@ const featureActions = {
   'meal-del': el => {
     const u = me(), t = Number(el.dataset.t);
     confirmModal({ art: '🗑️', title: '이 식단 기록을 지울까요?', text: '지운 기록은 되돌릴 수 없어요.', ok: '지우기', okClass: 'btn-danger', cancel: '그만두기',
-      onOk: () => { u.meals = u.meals.filter(m => m.t !== t); saveDB(); render(); } });
+      onOk: () => { careUnmeal(u, t); u.meals = u.meals.filter(m => m.t !== t); saveDB(); render(); } }); // 59번: 지운 끼니만큼 포만감을 되돌려요
   },
   water: el => {
     const u = me(), d = Number(el.dataset.d), k = dayKey();
@@ -1971,7 +1987,7 @@ function cleanImported(v, path = '', depth = 0) {
   return undefined;
 }
 const IMPORT_ARRAYS = ['weightLog', 'workouts', 'skins', 'bgs', 'gachaLog', 'meals', 'diary', 'seasonItems', 'walkLog'];
-const IMPORT_OBJECTS = ['inventory', 'water', 'attend', 'quests', 'ads', 'seasonPass', 'purchases', 'souvenirs', 'dex', 'roomPos', 'settings', 'league', 'expDay', 'friends', 'stage', 'rivals', 'raids', 'rest', 'guide'];
+const IMPORT_OBJECTS = ['care', 'inventory', 'water', 'attend', 'quests', 'ads', 'seasonPass', 'purchases', 'souvenirs', 'dex', 'roomPos', 'settings', 'league', 'expDay', 'friends', 'stage', 'rivals', 'raids', 'rest', 'guide'];
 const IMPORT_COUNTERS = ['coins', 'blankets', 'shards', 'shields', 'pity', 'exp', 'lvRewarded', 'spentKRW'];
 /** 값의 종류가 틀린 칸은 지워서 normalizeUser 가 기본값으로 채우게 하고, 숫자·카탈로그 값을 맞춰요 */
 function fixImportedTypes(u) {
