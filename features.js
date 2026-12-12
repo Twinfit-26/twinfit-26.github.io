@@ -722,7 +722,7 @@ function roomHTML(u, p, pop) {
     const inner = `${itemArt(it)}${u.inventory[it.id] > 1 ? `<span class="count">×${u.inventory[it.id]}</span>` : ''}`;
     return editing
       ? `<button class="room-item slot-${it.slot}" data-drag="${it.id}"${posStyle(it)} aria-label="${esc(it.name)} 옮기기. 끌거나 화살표 키로 움직여요">${inner}</button>`
-      : `<div class="room-item slot-${it.slot}${blendCls(ASSETS.item[it.id])}"${posStyle(it)} title="${it.name}">${inner}</div>`;
+      : `<div class="room-item slot-${it.slot}${it.moves ? ' moves' : ''}${blendCls(ASSETS.item[it.id])}"${posStyle(it)} title="${it.name}">${inner}</div>`;
   };
   const mood = moodOf(u);
   const nap = u.rest ? restToday(u) : !!u.napping; // 55번 휴식일: 하루 종일 낮잠 (봇 친구 방은 napping)
@@ -1921,7 +1921,7 @@ async function registerPeriodicReminder() {
 }
 /* 휴대폰 크롬은 페이지에서 new Notification() 을 막아서, 서비스 워커로 알림을 띄워요 */
 function showNotice(body) {
-  const opts = { body, icon: 'assets/pixel/icon-192.png', tag: 'twinfit-reminder' };
+  const opts = { body, icon: 'assets/icon-192.png', tag: 'twinfit-reminder' };
   const fallback = () => { try { new Notification('트윈핏', opts); } catch (e) { /* 일부 브라우저는 페이지에서 알림을 막아요 */ } };
   if (pwa.reg && pwa.reg.showNotification) pwa.reg.showNotification('트윈핏', opts).catch(fallback);
   else fallback();

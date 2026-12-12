@@ -27,7 +27,8 @@ const EXERCISES = [
 
 // 원작 BuyList: Toy 300, Milk 200, Ball 100, Gold 50
 const ITEMS = [
-  { id: 'toy',  en: 'Toy',  name: '장난감 쥐',   price: 300, emoji: '🐭', slot: 'shelf',       desc: '선반 위에서 냥이의 운동을 지켜봐요' },
+  // moves: 냥이 방에서 혼자 움직여요. 스스로 움직일 수 있는 물건·생물에만 붙여요(태엽 쥐 O, 공·메달·액자 X).
+  { id: 'toy',  en: 'Toy',  name: '장난감 쥐',   price: 300, emoji: '🐭', slot: 'shelf',       desc: '태엽을 감으면 선반 위를 종종종 돌아다녀요', moves: true },
   { id: 'milk', en: 'Milk', name: '고양이 우유', price: 200, emoji: '🥛', slot: 'floor-right', desc: '운동 끝나고 마시는 시원한 한 잔' },
   { id: 'ball', en: 'Ball', name: '털실 공',     price: 100, emoji: '🧶', slot: 'floor-left',  desc: '굴리고 쫓고, 냥이의 첫 운동기구' },
   { id: 'gold', en: 'Gold', name: '금메달',      price: 50,  emoji: '🥇', slot: 'wall',        desc: '열심히 한 냥이에게 주는 메달' },
@@ -54,13 +55,13 @@ const ASSET_EXTS = ['webp', 'png', 'jpg', 'jpeg'];
 const ASSETS = {
   cat: [0, 1, 2, 3, 4, 5].map(n => `assets/cat-${n}`),
   exercise: { walk: 'assets/ex-walk', pilates: 'assets/ex-pilates', hike: 'assets/ex-hike', cycle: 'assets/ex-cycle' },
-  item: { toy: 'assets/item-toy', milk: 'assets/item-milk', ball: 'assets/item-ball', gold: 'assets/item-gold' },
+  item: { toy: 'assets/item-toy', milk: 'assets/item-milk', ball: 'assets/item-ball', gold: 'assets/item-gold', plant: 'assets/item-plant', frame: 'assets/item-frame' },
   // 운동 중 화면의 동작 시트: 프레임이 가로 한 줄로 이어진 그림 (prepare_images.py의 SHEETS가 만들어요).
   // 있으면 그림 한 장을 흔드는 대신 프레임을 넘겨 실제로 움직여요. 없으면 위 exercise 그림을 써요.
   motion: { walk: 'assets/ex-walk-sheet', pilates: 'assets/ex-pilates-sheet', hike: 'assets/ex-hike-sheet', cycle: 'assets/ex-cycle-sheet' },
-  // 로그인 화면 로고: 48칸 픽셀아트 1배율 원본 (web/tools/make_pixel_logo.py가 만들어요).
-  // 예전 그림 로고(assets/logo.webp)로 되돌리려면 'assets/logo'로 바꾸면 돼요.
-  logo: 'assets/pixel/logo-pixel-48-1x',
+  // 로그인 화면 로고: 새 그림체 로고(2026-12-13, assets/원본/logo.png → prepare_images.py).
+  // 예전 48칸 픽셀아트로 되돌리려면 'assets/pixel/logo-pixel-48-1x'로 바꾸면 돼요(경로에 pixel이 있으면 도트 그대로 키워요).
+  logo: 'assets/logo',
 };
 
 const CAT_COLORS = {
@@ -669,7 +670,7 @@ function androidAppCard() {
     : `<a class="btn btn-secondary btn-block" href="${ANDROID_APK.url}" rel="noopener">📥 Android용 다운로드</a>`;
   return `<section class="card auth-app" aria-label="안드로이드 앱">
       <div class="aa-head">
-        <img src="assets/pixel/icon-192.png" alt="" width="44" height="44">
+        <img src="assets/icon-192.png" alt="" width="44" height="44">
         <div><h3>안드로이드 앱 <span class="aa-beta">베타</span></h3><p class="small muted">APK · ${ANDROID_APK.size} · v${ANDROID_APK.version}</p></div>
       </div>
       ${action}
@@ -684,8 +685,9 @@ function androidAppCard() {
 }
 function viewAuth() {
   const isLogin = state.authTab === 'login';
+  const pixelLogo = ASSETS.logo.includes('pixel');
   const hero = asset(ASSETS.logo)
-    ? `<img class="pixel" src="${asset(ASSETS.logo)}" alt="트윈핏 로고">`
+    ? `<img${pixelLogo ? ' class="pixel"' : ''} src="${asset(ASSETS.logo)}" alt="트윈핏 로고">`
     : catSVG(0, { dumbbell: true, label: '덤벨을 든 헬냥이' });
   const loginForm = `
     <form data-form="login" novalidate>
@@ -711,7 +713,7 @@ function viewAuth() {
   return `
   <section class="auth">
     <div class="auth-hero">
-      <div class="hero-cat${asset(ASSETS.logo) ? ' is-pixel' : ''}">${hero}</div>
+      <div class="hero-cat${asset(ASSETS.logo) ? (pixelLogo ? ' is-pixel' : ' is-logo') : ''}">${hero}</div>
       <h1 class="brand"><span class="star" aria-hidden="true">✦</span>트윈핏<span class="star" aria-hidden="true">✦</span></h1>
       <p class="brand-en" lang="en">Twinfit</p>
       <p class="tagline">나를 닮아 가는 운동 친구</p>

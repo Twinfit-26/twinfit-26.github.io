@@ -59,7 +59,7 @@ const GUIDES = [
     { view: 'record', sel: '.date-bar', say: '‹ › 를 누르면 지난날 기록도 볼 수 있다냥. 지난날은 보기만 되고, 기록은 오늘 것만 남길 수 있다냥!' },
     { sel: '#tabbar [data-nav="dream"]', do: true, enter: () => { state.dreamTab = 'gacha'; }, say: '이제 제일 재밌는 꿈이다냥! \'꿈\' 탭을 눌러 보라냥.' },
     { view: 'dream', sel: '[data-action="guide-free-pull"]', do: true, enter: () => { state.dreamTab = 'gacha'; }, skipIf: u => !!u.guide.freePull, say: '운동하고 잠들면 나는 꿈속에서 다른 모습이 된다냥. 처음 한 번은 공짜로 꿈을 꿔 주겠다냥! 눌러 보라냥.' },
-    { view: 'dream', sel: '.seg', say: '꿈에서 얻은 스킨과 배경은 \'꾸미기\'에서 입힐 수 있다냥. \'상점\' 칸에선 코인으로 내 방 물건을 산다냥. 코인이나 구름담요가 모이면 꿈을 더 꿀 수 있다냥.' },
+    { view: 'dream', sel: '.seg', say: '꿈에서 얻은 스킨과 배경은 \'꾸미기\'에서 입힐 수 있다냥. \'상점\' 칸에선 코인으로 내 방 물건을 산다냥. 태엽 장난감 쥐처럼 혼자 움직이는 물건은 방에서 종종 돌아다닌다냥. 코인이나 구름담요가 모이면 꿈을 더 꿀 수 있다냥.' },
     { sel: '#tabbar [data-nav="home"]', do: true, say: '이제 집에 가자냥. \'홈\' 탭을 눌러 보라냥!' },
     { view: 'home', sel: '[data-action="log-weight"]', say: '체중은 운동해도 저절로 바뀌지 않는다냥. 가끔 재서 여기 기록해 주면 나도 함께 변한다냥! 체중 그래프는 기록 탭 맨 위에 있다냥.' },
     { view: 'home', say: '기본은 여기까지다냥! 레벨이 오를 때마다 새 기능을 하나씩 알려 주겠다냥. 다시 보고 싶으면 내 얼굴을 눌러서 › 헬냥이 안내서에서 골라 보라냥.' },

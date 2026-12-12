@@ -9,16 +9,16 @@
    ========================================================= */
 'use strict';
 
-const CACHE = 'twinfit-v15';
+const CACHE = 'twinfit-v17';
 const META = 'twinfit-meta';          // 알림 설정을 앱과 주고받는 곳 (앱의 localStorage는 여기서 못 읽어요)
 const REMINDER_URL = './__reminder.json';
 const SHELL = [
   './', './index.html', './style.css', './catalog.js', './features.js', './stage.js', './rivals.js', './raids.js', './rest.js', './guide.js', './app.js', './manifest.webmanifest',
-  './assets/pixel/logo-pixel-48-1x.webp', './assets/pixel/icon-192.png', './assets/pixel/icon-pixel.png', './assets/logo.webp',
+  './assets/logo.webp', './assets/icon-192.png', './assets/icon-512.png',
   ...[0, 1, 2, 3, 4, 5].map(n => `./assets/cat-${n}.webp`),
   ...['walk', 'pilates', 'hike', 'cycle'].map(n => `./assets/ex-${n}.webp`),
   ...['walk', 'pilates', 'hike', 'cycle'].map(n => `./assets/ex-${n}-sheet.webp`),
-  ...['toy', 'milk', 'ball', 'gold'].map(n => `./assets/item-${n}.webp`),
+  ...['toy', 'milk', 'ball', 'gold', 'plant', 'frame'].map(n => `./assets/item-${n}.webp`),
 ];
 
 self.addEventListener('install', e => {
@@ -81,7 +81,7 @@ async function maybeRemind() {
   await writeReminder(r);
   await self.registration.showNotification('트윈핏', {
     body: '운동할 시간이다냥! 헬냥이가 기다리고 있어요 🐾',
-    icon: './assets/pixel/icon-192.png', badge: './assets/pixel/icon-192.png', tag: 'twinfit-reminder',
+    icon: './assets/icon-192.png', badge: './assets/icon-192.png', tag: 'twinfit-reminder',
   });
 }
 self.addEventListener('periodicsync', e => { if (e.tag === 'twinfit-reminder') e.waitUntil(maybeRemind()); });
