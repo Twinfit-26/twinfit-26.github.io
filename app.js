@@ -523,6 +523,30 @@ function updateLive() {
 /* ---------------------------------------------------------
    7. 화면: 로그인 / 회원가입
    --------------------------------------------------------- */
+/* 안드로이드 앱(APK) 내려받기 칸 (2026-12-12)
+   - 공개 레포 Twinfit-26/twinfit-26.github.io 의 '최신 릴리스'에 올린 파일로 연결해요.
+     새 APK를 올릴 때 파일 이름을 그대로 두면 주소를 안 바꿔도 돼요. 버전·용량 글자만 고쳐요.
+   - 카드: 앱 아이콘 + '안드로이드 앱 베타' + 'APK · 용량 · 버전' + 'Android용 다운로드' 버튼.
+   - 앱 안(isNativeApp)에서는 칸을 숨겨요. 아이폰에서는 버튼 대신 홈 화면 추가 안내를 보여요. */
+const ANDROID_APK = {
+  url: 'https://github.com/Twinfit-26/twinfit-26.github.io/releases/latest/download/twinfit-android.apk',
+  version: '0.1.0-beta.1',
+  size: '5.6 MB',
+};
+function androidAppCard() {
+  if (typeof isNativeApp === 'function' && isNativeApp()) return '';
+  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
+  const action = ios
+    ? '<p class="small muted aa-ios">아이폰 앱은 아직 없어요. Safari 아래쪽 <b>공유 버튼</b> → <b>홈 화면에 추가</b>로 앱처럼 쓸 수 있어요.</p>'
+    : `<a class="btn btn-secondary btn-block" href="${ANDROID_APK.url}" rel="noopener">📥 Android용 다운로드</a>`;
+  return `<section class="card auth-app" aria-label="안드로이드 앱">
+      <div class="aa-head">
+        <img src="assets/pixel/icon-192.png" alt="" width="44" height="44">
+        <div><h3>안드로이드 앱 <span class="aa-beta">베타</span></h3><p class="small muted">APK · ${ANDROID_APK.size} · v${ANDROID_APK.version}</p></div>
+      </div>
+      ${action}
+    </section>`;
+}
 function viewAuth() {
   const isLogin = state.authTab === 'login';
   const hero = asset(ASSETS.logo)
@@ -568,6 +592,7 @@ function viewAuth() {
       <button class="btn btn-ghost" data-action="demo">🐾 체험 계정으로 둘러보기</button>
       <label class="btn btn-text" role="button" tabindex="0">📂 백업 파일로 계정 되살리기<input type="file" accept="application/json,.json" hidden data-change="restore-file"></label>
     </div>
+    ${androidAppCard()}
   </section>`;
 }
 
