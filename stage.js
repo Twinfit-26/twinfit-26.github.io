@@ -286,11 +286,22 @@ function noteKill(u, monId) {
 /* ---------------------------------------------------------
    S4. 소리 · 진동 · 화면 켜짐 (야외에서 화면을 보지 않아도 되게)
    --------------------------------------------------------- */
+/* 음성 안내: 웹은 브라우저 음성(speechSynthesis), 안드로이드 앱은 휴대폰 음성 엔진(TTS 플러그인).
+   앱 화면(WebView)에는 speechSynthesis가 아예 없어서, 예전 APK에서는 음성이 하나도 안 나왔어요(2026-12-12). */
 const Voice = {
   voice: null,
+  warned: false,   // 앱에서 음성을 못 낼 때 알림은 한 번만
+  checked: false,  // 앱에서 한국어 음성이 있는지 한 번만 확인
   on() { const u = me(); return !!(u && u.stage.prefs.voice); },
+  /** 앱이고 TTS 플러그인이 있으면 휴대폰 음성 엔진을 써요 */
+  native() {
+    const c = window.Capacitor;
+    return !!(c && typeof c.isNativePlatform === 'function' && c.isNativePlatform() && typeof c.isPluginAvailable === 'function' && c.isPluginAvailable('TextToSpeech'));
+  },
   say(text, cut = false) {
-    if (!this.on() || !('speechSynthesis' in window)) return;
+    if (!this.on()) return;
+    if (this.native()) { this.sayNative(text, cut); return; }
+    if (!('speechSynthesis' in window)) return;
     const ss = window.speechSynthesis;
     if (cut) ss.cancel();
     if (!this.voice) this.voice = (ss.getVoices() || []).find(v => /^ko/i.test(v.lang)) || null;
@@ -298,6 +309,29 @@ const Voice = {
     ut.lang = 'ko-KR'; ut.rate = 1.08;
     if (this.voice) ut.voice = this.voice;
     ss.speak(ut);
+  },
+  /** 앱: cut이면 하던 말을 끊고(Flush = 0), 아니면 뒤에 이어서(Add = 1) 말해요. 다 말할 때까지 기다리지 않아요 */
+  sayNative(text, cut) {
+    const c = window.Capacitor;
+    if (!this.checked) {
+      this.checked = true;
+      c.nativePromise('TextToSpeech', 'isLanguageSupported', { lang: 'ko-KR' })
+        .then(r => { if (r && r.supported === false) this.fail('no-ko'); }).catch(() => {});
+    }
+    c.nativePromise('TextToSpeech', 'speak', { text, lang: 'ko-KR', rate: 1.0, pitch: 1.0, volume: 1.0, queueStrategy: cut ? 0 : 1 })
+      .catch(() => this.fail());
+  },
+  fail(why) {
+    if (this.warned) return;
+    this.warned = true;
+    toast(why === 'no-ko'
+      ? '휴대폰에 한국어 음성이 없어요. 설정 › 텍스트 음성 변환(TTS)에서 한국어를 받아 주세요'
+      : '음성 안내를 낼 수 없어요. 휴대폰 설정 › 텍스트 음성 변환(TTS) 엔진을 확인해 주세요');
+  },
+  /** 말하던 것을 멈춰요 */
+  stop() {
+    if (this.native()) { window.Capacitor.nativePromise('TextToSpeech', 'stop', {}).catch(() => {}); return; }
+    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
   },
   beep(f, dur = 0.12, vol = 0.22) {
     if (!this.on() || !Sound.ensure()) return;
@@ -310,14 +344,26 @@ const koCount = n => (n <= 10 ? KO_COUNT[n] : n < 20 ? '열' + KO_COUNT[n - 10] 
 const iGa = w => w + (/[가-힣]$/.test(w) && (w.charCodeAt(w.length - 1) - 0xAC00) % 28 ? '이' : '가');
 const waGwa = w => w + (/[가-힣]$/.test(w) && (w.charCodeAt(w.length - 1) - 0xAC00) % 28 ? '과' : '와');
 
-const wake = { lock: null, tried: 0 };
+/* 화면 켜짐 유지: 웹은 Wake Lock, 안드로이드 앱은 KeepAwake 플러그인(창에 '화면 켜 두기' 표시).
+   앱 화면(WebView)에서 Wake Lock이 되는지 확실하지 않아서 앱은 플러그인으로 해요(2026-12-12). */
+const wake = { lock: null, tried: 0, native: false };
+const keepAwakeApp = () => { const c = window.Capacitor; return !!(c && typeof c.isNativePlatform === 'function' && c.isNativePlatform() && typeof c.isPluginAvailable === 'function' && c.isPluginAvailable('KeepAwake')); };
 async function wakeOn() {
+  if (keepAwakeApp()) {
+    if (wake.native) return;
+    wake.native = true;
+    window.Capacitor.nativePromise('KeepAwake', 'keepAwake', {}).catch(() => { wake.native = false; });
+    return;
+  }
   if (wake.lock || !('wakeLock' in navigator) || document.visibilityState !== 'visible' || Date.now() - wake.tried < 10000) return;
   wake.tried = Date.now();
   try { wake.lock = await navigator.wakeLock.request('screen'); wake.lock.addEventListener('release', () => { wake.lock = null; }); }
   catch (e) { wake.lock = null; }
 }
-function wakeOff() { if (wake.lock) { wake.lock.release().catch(() => {}); wake.lock = null; } }
+function wakeOff() {
+  if (wake.native) { wake.native = false; window.Capacitor.nativePromise('KeepAwake', 'allowSleep', {}).catch(() => {}); }
+  if (wake.lock) { wake.lock.release().catch(() => {}); wake.lock = null; }
+}
 
 /* GPS: 이동 거리를 더해요. 오차가 크거나 너무 빠른 튐은 버려요. */
 const geo = { watch: null, last: null, err: null };
@@ -920,7 +966,7 @@ function outdoorCall(st, at, r) {
 }
 function stageTick() {
   const u = typeof me === 'function' ? me() : null, r = u && u.stageRun;
-  if (!r) { if (geo.watch !== null) geoStop(); if (wake.lock) wakeOff(); return; }
+  if (!r) { if (geo.watch !== null) geoStop(); if (wake.lock || wake.native) wakeOff(); return; }
   if (!r.pausedAt || r.rest) wakeOn();
   setLive('sclock', fmtClock(runElapsed(r)));
   if (r.ghost && typeof ghostTick === 'function') ghostTick(u, r);
@@ -1485,7 +1531,7 @@ Object.assign(featureChanges, {
     const u = me();
     u.stage.prefs.voice = el.checked;
     saveDB(); render();
-    if (u.stage.prefs.voice) Voice.say('소리 안내를 켰어요', true); else if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+    if (u.stage.prefs.voice) { Voice.warned = false; Voice.say('소리 안내를 켰어요', true); } else Voice.stop();
   },
 });
 Object.assign(featureActions, {
