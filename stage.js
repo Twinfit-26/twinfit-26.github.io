@@ -186,9 +186,10 @@ function clearStage(u, st, faints = 0) {
   if (cut) { r.coins -= cut; r.faintCut = cut; }
   if (st.kind === 'adv') { const c = u.stage.cleared[st.id] || { t: now(), n: 0 }; c.n++; u.stage.cleared[st.id] = c; }
   if (st.kind === 'tower') {
-    const T = syncTowerSeason(u);
+    const T = syncTowerSeason(u), before = Math.max(T.in, T.out);
     if (st.floor === T[st.world] + 1) {
       T[st.world] = st.floor;
+      if (typeof rivalTower === 'function') rivalTower(u, before, Math.max(T.in, T.out)); // 47번: 친구를 지나갔는지
       T.rewarded = Math.max(T.rewarded, st.floor);
       if (r.pass) T.passRewarded = T.rewarded;
       if (r.item && !T.items.includes(r.item.id)) T.items.push(r.item.id);
@@ -332,13 +333,15 @@ function gpsStep(last, pt) {
   if (!(dt > 0) || d / dt > STAGE_OUT.gpsMaxSpeed) return 0;
   return d;
 }
+/** GPS로 거리를 재야 하는지: GPS 공격 방식, 또는 야외 고스트(어떤 방식이든 실제로 움직인 거리로 겨뤄요, 49번) */
+const needsGeo = r => !!r && r.world === 'out' && (r.mode === 'gps' || !!r.ghost);
 function geoStart() {
   if (geo.watch !== null) return;
   if (!navigator.geolocation) { geo.err = '이 브라우저는 위치를 쓸 수 없어요.'; return; }
   geo.err = null; geo.last = null;
   geo.watch = navigator.geolocation.watchPosition(p => {
     const u = me(), r = u && u.stageRun;
-    if (!r || r.mode !== 'gps') { geoStop(); return; }
+    if (!needsGeo(r)) { geoStop(); return; }
     const c = p.coords, pt = { lat: c.latitude, lng: c.longitude, acc: c.accuracy, t: p.timestamp || Date.now() };
     if (pt.acc > STAGE_OUT.gpsMaxAccuracy) return; // 너무 부정확한 위치는 기준점으로도 안 써요
     if (!r.pausedAt) r.dist = (r.dist || 0) + gpsStep(geo.last, pt);
@@ -347,7 +350,7 @@ function geoStart() {
     stageSaveSoon();
   }, e => {
     geo.err = e.code === 1 ? '위치 권한이 꺼져 있어요. 브라우저 설정에서 허용하거나 다른 공격 방식을 골라 주세요.' : '위치를 찾는 중이에요. 하늘이 보이는 곳에서 잠시 기다려 주세요.';
-    if (e.code === 1) geoStop();
+    if (e.code === 1) { geoStop(); voidGhost(me(), '위치를 쓸 수 없었어요'); }
   }, { enableHighAccuracy: true, maximumAge: 2000, timeout: 20000 });
 }
 function geoStop() { if (geo.watch !== null && navigator.geolocation) navigator.geolocation.clearWatch(geo.watch); geo.watch = null; geo.last = null; }
@@ -368,11 +371,12 @@ async function startSet(moveId) {
   const u = me(), r = u && u.stageRun;
   if (!r || r.world !== 'in' || S.set || S.guard || r.pausedAt || r.turn) return;
   if (r.rest && r.rest.faint) { toast('기절해서 쉬는 중이에요. 곧 다시 일어나요'); return; }
+  if (r.rest && ghostLocked(r)) { toast('공식 도전 중에는 정해진 휴식이 끝나야 다음 세트를 시작해요'); return; }
   if (r.rest) r.rest = null;
   r.idleAt = null; // 쉬는 중에 동작을 고르면 휴식을 끝내고 바로 시작해요
   const mv = moveById(moveId);
   let how = r.count === 'sensor' && mv.sensor ? 'sensor' : 'beat';
-  if (how === 'sensor' && !(await motionAllowed())) { how = 'beat'; toast('동작 센서를 쓸 수 없어서 박자 따라 하기로 할게요'); }
+  if (how === 'sensor' && !(await motionAllowed())) { how = 'beat'; toast('동작 센서를 쓸 수 없어서 박자 따라 하기로 할게요'); if (ghostLocked(r) && r.ghost.conds.count === 'sensor') voidGhost(u, '센서를 쓸 수 없었어요'); }
   S.set = { move: mv.id, target: mv.set, done: 0, how, phase: 'count', n: 3 };
   Sound.ensure();
   Voice.say(`${mv.name} ${koCount(mv.set)}번! 준비`, true);
@@ -420,7 +424,7 @@ function sensorOn() {
   };
   window.addEventListener('devicemotion', m.fn);
   later(() => { // 2.5초 동안 센서 값이 하나도 없으면(컴퓨터 등) 박자 따라 하기로 바꿔요
-    if (S.set === st && S.motion === m && !m.got) { sensorOff(); st.how = 'beat'; toast('센서 값이 없어서 박자 따라 하기로 바꿨어요'); beatLoop(); render(); }
+    if (S.set === st && S.motion === m && !m.got) { sensorOff(); st.how = 'beat'; toast('센서 값이 없어서 박자 따라 하기로 바꿨어요'); voidGhost(me(), '센서 값이 없었어요'); beatLoop(); render(); }
   }, 2500);
 }
 function sensorOff() { if (S.motion) { window.removeEventListener('devicemotion', S.motion.fn); S.motion = null; } }
@@ -432,7 +436,11 @@ function repDone(dev = false) { // dev: 테스트 도구로 지금 몬스터를 
   if (!r || !st) return;
   const st0 = stageDef(r.id), mon = st0.monsters[r.mi];
   const dmg = dev ? r.hp : repDamage(st.move, mon.id);
-  if (!dev) { st.done++; r.reps[st.move] = (r.reps[st.move] || 0) + 1; }
+  if (!dev) {
+    st.done++; r.reps[st.move] = (r.reps[st.move] || 0) + 1;
+    if (monById(mon.id).weak) { r.weakable = (r.weakable || 0) + 1; if (monById(mon.id).weak === st.move) r.weakReps = (r.weakReps || 0) + 1; } // 49번 스테이지 점수
+    if (typeof rivalSetRep === 'function') rivalSetRep(u, st); // 48번: 한 세트 최다
+  }
   r.hp = Math.max(0, r.hp - dmg);
   r.dealt += dmg;
   hitFx(dmg, monById(mon.id).weak === st.move);
@@ -448,6 +456,7 @@ function repDone(dev = false) { // dev: 테스트 도구로 지금 몬스터를 
     const heal = m.weak === st.move ? Math.min(r.uhpMax - r.uhp, Math.round(r.uhpMax * STAGE_FIGHT.weakKillHeal)) : 0;
     r.uhp += heal;
     r.mi++;
+    (r.killAt = r.killAt || []).push(Math.floor((Date.now() - r.startedAt) / 1000)); // 고스트 비교용
     Voice.buzz([120, 60, 120]);
     if (r.mi >= st0.monsters.length) { finishRun(u, true); return; }
     r.hp = st0.monsters[r.mi].hp;
@@ -493,7 +502,7 @@ const rerunView = () => { if (state.view === 'stagerun' && !document.getElementB
 /** 세트가 끝났어요: 몬스터 차례. autoRest 면 막은 뒤 자동으로 쉬어요 */
 function monsterTurn(u, autoRest) {
   const r = u.stageRun, st = stageDef(r.id), mon = monById(st.monsters[r.mi].id);
-  r.turn = { atk: monAtk(st, r.mi), rest: !!(autoRest && u.stage.prefs.restAuto) };
+  r.turn = { atk: monAtk(st, r.mi), rest: ghostLocked(r) || !!(autoRest && u.stage.prefs.restAuto) }; // 공식 도전은 세트마다 정해진 휴식
   Voice.buzz([200, 80, 200]);
   Voice.say(`세트 끝! ${mon.name}의 공격이 온다! 버텨서 막아요`, true);
   saveDB(); render();
@@ -526,11 +535,13 @@ function resolveTurn(u, ratio) {
   const held = S.guard ? Math.min(S.guard.sec, S.guard.at) : 0;
   stopGuard();
   r.guardSec = (r.guardSec || 0) + held;
+  r.turns = (r.turns || 0) + 1; r.guardSum = (r.guardSum || 0) + Math.max(0, Math.min(1, ratio)); // 49번 스테이지 점수
+  if (typeof rivalGuard === 'function') rivalGuard(u, held); // 48번: 버티기 최장
   r.turn = null;
   const dmg = guardDamage(t.atk, ratio);
   Voice.say(ratio >= 1 ? `방어 성공! 피해 ${dmg}만 받았다냥` : ratio > 0 ? `조금 막았다! 피해 ${dmg}` : `으악! 피해 ${dmg}`, true);
   const fainted = hurtUser(u, dmg);
-  if (!fainted && t.rest) { startRest(u, u.stage.prefs.restSec, false); return; }
+  if (!fainted && t.rest) { startRest(u, restSecOf(u, r), false); return; }
   saveDB(); render();
 }
 /** 사용자가 맞았어요. 기절하면 true */
@@ -584,8 +595,9 @@ function gpsFightTick(u, r, at) {
   if (t - r.gpsWin.t < G.everySec) return;
   const mpm = ((d - r.gpsWin.d) / (t - r.gpsWin.t)) * 60;
   r.gpsWin = { mi: at.mi, t, d };
+  r.gpsChecks = (r.gpsChecks || 0) + 1;
   if (mpm < G.minMpm[r.kind]) monsterHit(u, 'slow');
-  else { Voice.say('몬스터 공격을 피했다냥!'); stageSaveSoon(); }
+  else { r.gpsDodge = (r.gpsDodge || 0) + 1; Voice.say('몬스터 공격을 피했다냥!'); stageSaveSoon(); }
 }
 function hurtFx(dmg) {
   const run = document.querySelector('.stage-run');
@@ -609,26 +621,63 @@ function stageLocked(u, st) {
   if (st.kind === 'daily' && st.day !== dayKey()) return '오늘의 스테이지가 바뀌었어요.';
   return null;
 }
-function startRun(u, st) {
-  const p = u.stage.prefs;
+/** opt.ghost: 49번 고스트 { vs, official, conds, void }. 공식 도전은 고스트 환경(세는 방법·공격 방식·운동 종류·휴식)으로 고정해요 */
+/** 이미 깬 스테이지를 다시 하는지 (모험: 깬 적 있음, 오늘의 스테이지: 오늘 보상을 받음). 탑은 늘 다음 층이라 아니에요 */
+function stageReplay(u, st) {
+  if (st.kind === 'adv') return !!u.stage.cleared[st.id];
+  if (st.kind === 'daily') return st.day !== dayKey() || syncStageDay(u).done.includes(st.world);
+  return false;
+}
+/** 이 판의 보상 [확정 2026-12-12]: full = 코인·경험치 / exp = 경험치만 (고스트 대결, 이미 깬 스테이지)
+    / none = 보상 없음 (오늘 고스트 대결 RIVAL.ghostPerDay번을 다 쓴 뒤). 첫 클리어 보상(코인·구름담요·탑 층 보상)은 따로 줘요 */
+function runPay(u, st, ghost) {
+  if (ghost && typeof ghostLeft === 'function' && ghostLeft(u) <= 0) return 'none';
+  return ghost || stageReplay(u, st) ? 'exp' : 'full';
+}
+/** 운동 보상에 이 판의 보상 규칙을 적용해요 */
+function applyPay(w, pay) {
+  if (pay === 'exp' || pay === 'none') w.coins = 0;
+  if (pay === 'none') w.exp = 0;
+  return w;
+}
+function startRun(u, st, opt = {}) {
+  const p = u.stage.prefs, G = opt.ghost || null, c = G && G.official ? G.conds : {};
   u.stageRun = {
     id: st.id, world: st.world, startedAt: Date.now(), pausedAt: null, pausedMs: 0,
     mi: 0, hp: st.monsters[0].hp, dealt: 0, reps: {}, newDex: [], killed: 0,
-    count: p.inCount, mode: p.outMode, kind: p.outKind, dist: 0,
+    count: c.count || p.inCount, mode: c.outMode || p.outMode, kind: c.outKind || p.outKind, dist: 0,
+    weakReps: 0, weakable: 0, turns: 0, guardSum: 0, gpsChecks: 0, gpsDodge: 0, killAt: [], ghost: G, pay: runPay(u, st, G),
     ...fightDefaults(u),
   };
   state.stageKey = null;
+}
+/** 공식 도전이면 고스트의 휴식 길이, 아니면 내가 정한 휴식 길이 */
+const restSecOf = (u, r) => (ghostLocked(r) && r.ghost.conds.rest ? r.ghost.conds.rest : u.stage.prefs.restSec);
+/** 시작한 뒤: 첫 안내·GPS·화면 켜짐 → 전투 화면 */
+function launchRun(u, st) {
+  saveDB();
+  closeModal();
+  // 휴대폰 브라우저는 누른 순간에만 소리를 낼 수 있어서, 여기서 먼저 말해 둬요
+  Sound.ensure();
+  Voice.say(st.world === 'in' ? `${iGa(monById(st.monsters[0].id).name)} 나타났다! 공격 동작을 골라요` : '출발! 소리로 안내할게요', true);
+  if (needsGeo(u.stageRun)) geoStart();
+  wake.tried = 0; wakeOn();
+  go('stagerun');
 }
 function finishRun(u, cleared) {
   const r = u.stageRun;
   if (!r) return;
   stopSet(); stopGuard(); geoStop(); wakeOff();
   if (r.world === 'out') syncOutdoorKills(u, r);
-  const st = stageDef(r.id), w = runWorkout(u, r), t = now();
+  const st = stageDef(r.id), pay = r.pay || 'full', w = applyPay(runWorkout(u, r), pay), t = now();
   const newDex = r.newDex.slice();
+  if (r.ghost && pay !== 'none' && w.sec > 0 && typeof useGhost === 'function') useGhost(u); // 오늘 고스트 대결 1번
   u.stageRun = null;
   state.stageKey = null;
-  if (w.sec > 0) u.workouts.push({ t, type: r.world === 'in' ? 'stage-in' : 'stage-out', sec: w.sec, kcal: round1(w.kcal), coins: w.coins, exp: w.exp, stage: r.id, cleared: !!cleared });
+  if (w.sec > 0) u.workouts.push({ t, type: r.world === 'in' ? 'stage-in' : 'stage-out', sec: w.sec, kcal: round1(w.kcal), coins: w.coins, exp: w.exp, stage: r.id, cleared: !!cleared, ...(pay === 'none' ? { free: true } : {}) });
+  if (w.sec > 0 && typeof raidAssign === 'function') raidAssign(u, u.workouts[u.workouts.length - 1]); // 24번: 기본 보스
+  if (typeof rivalLog === 'function') rivalLog(u, 'longest', Math.floor(w.sec / 60), t); // 48번: 앱이 센 운동 시간
+  const rv = typeof rivalFinish === 'function' ? rivalFinish(u, r, st, cleared) : null;  // 49번: 별·고스트
   u.coins += w.coins;
   const reward = cleared && st ? clearStage(u, st, r.faints || 0) : null;
   gainExp(u, w.exp);
@@ -655,8 +704,12 @@ function finishRun(u, cleared) {
     </div>
     ${reward && rewardText(reward) ? `<ul class="got-list"><li>클리어 보상: ${rewardText(reward)}${reward.pass ? ` (시즌 패스 ${fmtInt(reward.pass)} 포함)` : ''}${reward.faintCut ? ` · 기절 ${r.faints}번으로 코인 −${fmtInt(reward.faintCut)}` : ''}</li></ul>` : ''}
     ${reward && reward.item ? `<ul class="got-list dex-new"><li>${reward.item.emoji} 시즌 한정 ${reward.item.name}을(를) 받았어요!</li></ul>` : ''}
+    ${typeof rivalResultHTML === 'function' ? rivalResultHTML(rv, r) : ''}
+    ${w.sec > 0 && typeof raidPickHTML === 'function' ? raidPickHTML(u, t) : ''}
     ${newDex.length ? `<ul class="got-list dex-new">${newDex.map(id => `<li>${monById(id).emoji} ${monById(id).name} · 몬스터 도감에 새로 등록!</li>`).join('')}</ul>` : ''}
-    ${!cleared ? '<p class="small muted">끝까지 깨지 않아도 운동한 만큼 코인과 경험치는 받아요.</p>' : ''}
+    ${pay === 'none' ? `<p class="small muted">오늘 고스트 대결 ${RIVAL.ghostPerDay}번을 다 해서 보상 없이 했어요. 코인·경험치를 받지 않고 퀘스트·리그에도 들어가지 않아요.</p>`
+      : pay === 'exp' ? `<p class="small muted">${r.ghost ? '고스트 대결이라' : '이미 깬 스테이지라'} 운동 코인 없이 경험치만 받아요.</p>`
+      : !cleared ? '<p class="small muted">끝까지 깨지 않아도 운동한 만큼 코인과 경험치는 받아요.</p>' : ''}
     <div class="modal-actions two">
       <button class="btn btn-ghost" data-action="close-modal">확인</button>
       ${nextBtn}
@@ -669,7 +722,7 @@ function syncOutdoorKills(u, r) {
   const st = stageDef(r.id);
   if (!st) return 0;
   const at = outdoorAt(st, r.mode, outProgress(r));
-  while ((r.killed || 0) < at.killed) { noteKill(u, st.monsters[r.killed].id); r.killed = (r.killed || 0) + 1; }
+  while ((r.killed || 0) < at.killed) { noteKill(u, st.monsters[r.killed].id); r.killed = (r.killed || 0) + 1; (r.killAt = r.killAt || []).push(Math.floor((Date.now() - r.startedAt) / 1000)); }
   return at;
 }
 
@@ -699,9 +752,10 @@ function stageTick() {
   if (!r) { if (geo.watch !== null) geoStop(); if (wake.lock) wakeOff(); return; }
   if (!r.pausedAt || r.rest) wakeOn();
   setLive('sclock', fmtClock(runElapsed(r)));
+  if (r.ghost && typeof ghostTick === 'function') ghostTick(u, r);
   if (r.rest && restTick(u, r)) return;
   if (r.world !== 'out') { idleTick(u, r); return; }
-  if (r.mode === 'gps' && geo.watch === null && !r.pausedAt) geoStart();
+  if (needsGeo(r) && geo.watch === null && !r.pausedAt) geoStart();
   const st = stageDef(r.id);
   if (!st) return;
   const at = outdoorAt(st, r.mode, outProgress(r));
@@ -760,7 +814,7 @@ function startRest(u, sec, speak) {
 function resumeRun(r) {
   r.pausedMs = (r.pausedMs || 0) + (Date.now() - r.pausedAt);
   r.pausedAt = null;
-  if (r.mode === 'gps') geo.last = null; // 쉬는 동안 옮긴 거리는 빼요
+  if (needsGeo(r)) geo.last = null; // 쉬는 동안 옮긴 거리는 빼요
   state.stageKey = null; r.announced = null; // 지금 구간을 다시 알려줘요
   wake.tried = 0; wakeOn();
 }
@@ -800,6 +854,14 @@ function restPanelHTML(u, r) {
     <p class="rest-left num" data-live="rest-left" role="timer" aria-label="다시 일어날 때까지">${fmtMS(left)}</p>
     <div class="hp-bar rest-bar" aria-hidden="true"><i data-live="restbar" style="width:${(left / r.rest.sec) * 100}%"></i></div>
     <p class="small muted">숨을 고르면 체력 ${Math.round(STAGE_FIGHT.faint.hpBack * 100)}%로 다시 일어나요. 몬스터 체력은 그대로예요. 기절하면 클리어 코인이 ${Math.round(STAGE_FIGHT.faint.coinCut * 100)}%씩 줄어요(시즌 패스 코인은 그대로).</p>
+  </div>`;
+  }
+  if (ghostLocked(r)) {
+    return `<div class="rest-panel">
+    <p class="rest-title">😮‍💨 정해진 휴식 (공식 도전)</p>
+    <p class="rest-left num" data-live="rest-left" role="timer" aria-label="남은 휴식 시간">${fmtMS(left)}</p>
+    <div class="hp-bar rest-bar" aria-hidden="true"><i data-live="restbar" style="width:${(left / r.rest.sec) * 100}%"></i></div>
+    <p class="small muted">고스트와 같은 ${fmtRest(r.rest.sec)} 휴식이에요. 줄이거나 늘릴 수 없고, 쉬는 시간도 걸린 시간에 들어가요.</p>
   </div>`;
   }
   return `<div class="rest-panel">
@@ -868,7 +930,7 @@ function advHTML(u, world) {
         const cls = `st-node${st.boss ? ' boss' : ''}${clr ? ' clear' : open ? ' open' : ' locked'}`;
         const label = `${st.label} ${clr ? '깸' : open ? '도전 가능' : '잠김'}`;
         return `<button class="${cls}" data-action="stage-open" data-id="${st.id}" aria-label="${label}"${open ? '' : ' disabled'}>
-          <span class="st-ico" aria-hidden="true">${!open ? '🔒' : st.boss ? monById(st.monsters[0].id).emoji : clr ? '✓' : '▶'}</span><span class="st-lbl">${st.label}</span></button>`;
+          <span class="st-ico" aria-hidden="true">${!open ? '🔒' : st.boss ? monById(st.monsters[0].id).emoji : clr ? '✓' : '▶'}</span><span class="st-lbl">${st.label}</span>${u.stage.stars && u.stage.stars[st.id] ? `<span class="st-stars" aria-label="별 ${u.stage.stars[st.id]}개">${'★'.repeat(u.stage.stars[st.id])}</span>` : ''}</button>`;
       }).join('<i class="st-line" aria-hidden="true"></i>')}</div>
     </section>`;
   }).join('');
@@ -882,12 +944,13 @@ function towerHTML(u, world) {
   const rwText = [rw.coins ? `코인 ${fmtInt(rw.coins)}${rw.pass ? ` (패스 ${fmtInt(rw.pass)} 포함)` : ''}` : '', rw.blankets ? `구름담요 ${rw.blankets}` : '', rw.item ? `${rw.item.emoji} ${rw.item.name}` : ''].filter(Boolean).join(' · ');
   return `<section class="card tower-card">
     <div class="card-head"><h3>🗼 꿈의 탑 (${WORLD_NAME[world]})</h3><span class="small muted" title="${se.label}">시즌 ${fmtLeft(se.end - now())} 남음</span></div>
-    <div class="tower" aria-hidden="true">${floors.map(f => `<div class="tw-floor${f === top + 1 ? ' next' : f <= top ? ' done' : ''}${f % TOWER.bossEvery === 0 ? ' boss' : ''}"><span>${f}층</span>${f === top + 1 ? monChips(next) : f <= top ? '✓' : f % TOWER.bossEvery === 0 ? '👑' : '?'}</div>`).join('')}</div>
+    <div class="tower" aria-hidden="true">${floors.map(f => `<div class="tw-floor${f === top + 1 ? ' next' : f <= top ? ' done' : ''}${f % TOWER.bossEvery === 0 ? ' boss' : ''}"><span>${f}층</span>${typeof towerFloorFriends === 'function' ? towerFloorFriends(u, f) : ''}${f === top + 1 ? monChips(next) : f <= top ? '✓' : f % TOWER.bossEvery === 0 ? '👑' : '?'}</div>`).join('')}</div>
     <p class="small muted">이번 시즌 <b>${top}층</b> / ${max}층 · ${WORLD_NAME[world === 'in' ? 'out' : 'in']} 탑 ${other}층. 층이 오를수록 세지고(체력 +${Math.round(TOWER.grow[world].hp * 100)}%/층) ${TOWER.bossEvery}층마다 보스가 나와요. 시즌이 바뀌면 1층부터 다시 올라요.</p>
     ${next ? `<div class="st-reward">${rwText ? `이 층 보상: ${rwText}` : `보상은 ${WORLD_NAME[world === 'in' ? 'out' : 'in']} 탑에서 이미 받았어요 (실내·야외 중 높은 층 기준)`}</div>
     <button class="btn btn-primary btn-block btn-lg" data-action="stage-open" data-id="${next.id}">${next.floor}층 도전하기</button>`
       : '<div class="st-reward">🏆 이번 시즌 탑을 모두 올랐어요! 다음 시즌에 다시 도전해요</div>'}
   </section>
+  ${typeof towerFriendsHTML === 'function' ? towerFriendsHTML(u, world) : ''}
   ${towerSeasonCard(u)}`;
 }
 /* 시즌 보상표: 무료(층 코인·10층 구름담요·배지·트로피) + 시즌 패스(한정 80%) */
@@ -975,7 +1038,8 @@ function openStage(id) {
     ${prefs}
     ${restOpts}
     ${fightNote}
-    <div class="st-reward">${rewardText(rw) ? `깨면: ${rewardText(rw)}` : '보상은 이미 받았어요. 운동 코인·경험치는 받아요'}</div>
+    ${typeof ghostPickHTML === 'function' ? ghostPickHTML(u, st) : ''}
+    <div class="st-reward">${rewardText(rw) ? `깨면: ${rewardText(rw)} · 운동 코인·경험치` : '이미 깬 스테이지라 경험치만 받아요 (운동 코인 없음)'}</div>
     ${lock ? `<p class="form-error">${lock}</p>` : ''}
     <div class="modal-actions two">
       <button class="btn btn-ghost" data-action="close-modal">닫기</button>
@@ -1029,6 +1093,13 @@ function monQueue(st, cur) {
     `<span class="mq${i < cur ? ' down' : i === cur ? ' now' : ''}" aria-hidden="true">${monById(m.id).emoji}</span>`).join('')}</div>`;
 }
 function runButtons(r) {
+  if (ghostLocked(r)) {
+    return `<div class="timer-btns">
+      <button class="btn btn-ghost btn-lg" disabled>⏸ 공식 도전은 멈출 수 없어요</button>
+      <button class="btn btn-primary btn-lg" data-action="stage-finish">여기까지 하기</button>
+    </div>
+    <button class="btn btn-text" data-action="stage-cancel">기록하지 않고 나가기</button>`;
+  }
   const sec = me().stage.prefs.restSec;
   const canRest = !r.rest && !r.pausedAt && !r.turn && !(r.world === 'in' && S.set);
   return `${canRest ? `<button class="btn btn-secondary btn-block rest-btn" data-action="stage-rest">😮‍💨 ${fmtRest(sec)} 쉬기 <span class="small">(몬스터 체력은 그대로)</span></button>` : ''}
@@ -1051,19 +1122,19 @@ function indoorRunHTML(u, r, st) {
       <button class="btn btn-ghost btn-block" data-action="stage-set-end">이번 세트 그만하기</button>
     </div>`;
   })() : r.turn ? turnPanelHTML(r, st) : r.rest && r.rest.faint ? restPanelHTML(u, r) : `${r.rest ? restPanelHTML(u, r) : ''}<p class="idle-warn" data-live="idle" aria-live="polite"></p><div class="move-head"><h3>${r.rest ? '다음 세트 동작' : '공격 동작을 골라요'}</h3>
-      <div class="mini-seg" role="group" aria-label="세는 방법">
+      ${ghostLocked(r) ? `<span class="small muted">${r.count === 'sensor' ? '📱 센서' : '🎵 박자'} (고정)</span>` : `<div class="mini-seg" role="group" aria-label="세는 방법">
         <button class="${r.count === 'beat' ? 'on' : ''}" data-action="stage-count" data-v="beat" aria-pressed="${r.count === 'beat'}">🎵 박자</button>
         <button class="${r.count === 'sensor' ? 'on' : ''}" data-action="stage-count" data-v="sensor" aria-pressed="${r.count === 'sensor'}">📱 센서</button>
-      </div></div>
+      </div>`}</div>
     <div class="move-grid">${STAGE_MOVES.map(mv => {
       const weak = mon.weak === mv.id;
-      return `<button class="move-card${weak ? ' weak' : ''}" data-action="stage-move" data-move="${mv.id}"${r.pausedAt ? ' disabled' : ''}>
+      return `<button class="move-card${weak ? ' weak' : ''}" data-action="stage-move" data-move="${mv.id}"${r.pausedAt || (r.rest && ghostLocked(r)) ? ' disabled' : ''}>
         <span class="mv-emoji" aria-hidden="true">${mv.emoji}</span><b>${mv.name}</b>
         <span>${mv.set}회 · 1회 ${repDamage(mv.id, mon.id)}</span>
         ${weak ? '<span class="weak-tag">약점 ×1.5</span>' : ''}${r.count === 'sensor' && !mv.sensor ? '<span class="mv-note">박자로 해요</span>' : ''}
       </button>`;
     }).join('')}</div>
-    <label class="switch-row rest-auto"><span><b>세트가 끝나면 자동으로 쉬기</b><span class="small muted">${fmtRest(u.stage.prefs.restSec)} · 쉬는 시간은 휴식 중에 바꿀 수 있어요</span></span><input type="checkbox" class="switch" data-change="stage-rest-auto"${u.stage.prefs.restAuto ? ' checked' : ''}></label>`;
+    ${ghostLocked(r) ? '' : `<label class="switch-row rest-auto"><span><b>세트가 끝나면 자동으로 쉬기</b><span class="small muted">${fmtRest(u.stage.prefs.restSec)} · 쉬는 시간은 휴식 중에 바꿀 수 있어요</span></span><input type="checkbox" class="switch" data-change="stage-rest-auto"${u.stage.prefs.restAuto ? ' checked' : ''}></label>`}`;
   return `<section class="stage-run in${r.pausedAt ? ' is-paused' : ''}">
     ${runTop(r, st)}
     <div class="arena">
@@ -1077,6 +1148,7 @@ function indoorRunHTML(u, r, st) {
       <span class="num small" data-live="hp">${fmtInt(r.hp)} / ${fmtInt(m.hp)}</span>
     </div>
     ${monQueue(st, r.mi)}
+    ${typeof ghostBarHTML === 'function' ? ghostBarHTML(u, r, st) : ''}
     ${userHpHTML(r)}
     <section class="card set-card">${r.pausedAt ? '<p class="paused-note">⏸ 일시정지 중이에요. 다시 시작하면 이어서 싸워요. 일시정지 중에는 몬스터가 공격하지 않아요.</p>' : panel}</section>
     ${runButtons(r)}
@@ -1104,6 +1176,7 @@ function outdoorRunHTML(u, r, st) {
       </div>
     </div>
     ${monQueue(st, at.mi)}
+    ${typeof ghostBarHTML === 'function' ? ghostBarHTML(u, r, st) : ''}
     ${r.mode === 'gps' ? userHpHTML(r) + `<p class="small muted gps-atk-note">싸우는 동안 1분에 ${STAGE_FIGHT.gps.minMpm[r.kind]}m보다 적게 움직이면 몬스터가 공격해요 (공격력 ${monAtk(st, Math.min(at.mi, st.monsters.length - 1))}).</p>` : ''}
     <div class="timer-stats">
       <div class="stat"><span>${r.mode === 'gps' ? '이동 거리' : '방식'}</span><b class="num"${r.mode === 'gps' ? ' data-live="dist"' : ''}>${r.mode === 'gps' ? fmtDist(r.dist || 0) : mode.emoji}</b></div>
@@ -1159,23 +1232,18 @@ Object.assign(featureActions, {
     if (lock) { toast(lock); return; }
     if (u.active) { toast('진행 중인 운동을 먼저 끝내 주세요'); return; }
     if (u.stageRun) { closeModal(); go('stagerun'); return; }
+    if (restGate(() => featureActions['stage-start'](el))) return; // 55번: 휴식일이면 취소할지 먼저 물어요
     startRun(u, st);
-    saveDB();
-    closeModal();
-    // 휴대폰 브라우저는 누른 순간에만 소리를 낼 수 있어서, 여기서 먼저 말해 둬요
-    Sound.ensure();
-    Voice.say(st.world === 'in' ? `${iGa(monById(st.monsters[0].id).name)} 나타났다! 공격 동작을 골라요` : '출발! 소리로 안내할게요', true);
-    if (st.world === 'out' && u.stageRun.mode === 'gps') geoStart();
-    wake.tried = 0; wakeOn();
-    go('stagerun');
+    launchRun(u, st);
   },
   'stage-move': el => startSet(el.dataset.move),
   'tower-pass-claim': () => { const u = me(), n = claimTowerPass(u); if (n) afterGain(`시즌 패스 탑 코인 ${fmtInt(n)}을(를) 받았어요`); },
   'stage-set-end': () => { const done = S.set ? S.set.done : 0; stopSet(); if (done) monsterTurn(me(), false); else { saveDB(); render(); } },
-  'stage-count': el => { const u = me(); u.stageRun.count = el.dataset.v; u.stage.prefs.inCount = el.dataset.v; saveDB(); render(); },
+  'stage-count': el => { const u = me(); if (ghostLocked(u.stageRun)) return; u.stageRun.count = el.dataset.v; u.stage.prefs.inCount = el.dataset.v; saveDB(); render(); },
   'stage-pause': () => {
     const u = me(), r = u && u.stageRun;
     if (!r || r.pausedAt || (r.rest && r.rest.faint)) return;
+    if (ghostLocked(r)) { toast('공식 도전은 일시정지할 수 없어요'); return; }
     stopSet(); stopGuard();
     r.rest = null;
     r.pausedAt = Date.now();
@@ -1194,16 +1262,16 @@ Object.assign(featureActions, {
   },
   'stage-rest': () => {
     const u = me(), r = u && u.stageRun;
-    if (!r || r.pausedAt || r.rest || r.turn || S.set) return;
+    if (!r || r.pausedAt || r.rest || r.turn || S.set || ghostLocked(r)) return;
     startRest(u, u.stage.prefs.restSec, true);
   },
-  'stage-rest-end': () => { const u = me(), r = u && u.stageRun; if (r && r.rest && !r.rest.faint) endRest(u, false); },
+  'stage-rest-end': () => { const u = me(), r = u && u.stageRun; if (r && r.rest && !r.rest.faint && !ghostLocked(r)) endRest(u, false); },
   'stage-guard': el => startGuard(el.dataset.g),
   'stage-guard-stop': () => { const G = S.guard; if (G) resolveTurn(me(), G.at / G.sec); },
   'stage-guard-skip': () => resolveTurn(me(), 0),
   'stage-rest-add': () => {
     const r = me().stageRun;
-    if (!r || !r.rest || r.rest.faint) return;
+    if (!r || !r.rest || r.rest.faint || ghostLocked(r)) return;
     r.rest.until = Math.min(r.rest.until + STAGE_REST.addSec * 1000, r.rest.from + STAGE_REST.maxSec * 1000);
     r.rest.sec = Math.round((r.rest.until - r.rest.from) / 1000);
     state.restBeep = null;
@@ -1211,6 +1279,7 @@ Object.assign(featureActions, {
   },
   'stage-rest-len': el => {
     const u = me(), r = u.stageRun, sec = Number(el.dataset.s);
+    if (ghostLocked(r)) return;
     u.stage.prefs.restSec = sec;
     if (r && r.rest && !r.rest.faint) { r.rest.sec = sec; r.rest.until = r.rest.from + sec * 1000; state.restBeep = null; }
     saveDB(); render();
@@ -1232,7 +1301,7 @@ Object.assign(featureActions, {
     ok: '나가기', okClass: 'btn-danger', cancel: '계속하기',
     onOk: () => { const u = me(); stopSet(); stopGuard(); geoStop(); wakeOff(); u.stageRun = null; state.stageKey = null; saveDB(); go('stage'); toast('스테이지에서 나왔어요'); },
   }),
-  'stage-to-time': () => { const u = me(), r = u.stageRun; geoStop(); geo.err = null; r.mode = 'time'; state.stageKey = null; saveDB(); render(); toast('걸은 시간으로 공격하는 방식으로 바꿨어요'); },
+  'stage-to-time': () => { const u = me(), r = u.stageRun; voidGhost(u, '공격 방식이 바뀌었어요'); geoStop(); geo.err = null; r.mode = 'time'; state.stageKey = null; saveDB(); render(); toast('걸은 시간으로 공격하는 방식으로 바꿨어요'); },
 });
 Object.assign(featureChanges, {
   'stage-rest-auto': el => { const u = me(); u.stage.prefs.restAuto = el.checked; saveDB(); render(); },

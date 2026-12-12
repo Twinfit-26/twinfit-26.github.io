@@ -111,7 +111,7 @@ function newUser(id, pwHash, start, target) {
   return u;
 }
 
-const DEMO_VERSION = 5; // 체험 계정 내용이 바뀌면 올려요. 예전 체험 계정은 새로 만들어요 (로그인된 채여도 시작할 때 바꿔요).
+const DEMO_VERSION = 8; // 체험 계정 내용이 바뀌면 올려요. 예전 체험 계정은 새로 만들어요 (로그인된 채여도 시작할 때 바꿔요).
 function makeDemoUser() {
   const day = 86400000, t = now();
   const weights = [80, 79.2, 78.6, 77.5, 76.9, 75.8, 74.9, 73.6, 72.5, 71.2];
@@ -412,12 +412,13 @@ const state = { view: 'auth', prevView: null, authTab: 'login', lastStage: null,
 let tickTimer = null;
 // 하단 탭 5개 + 탭이 없는 하위 화면
 const TABS = [['home', '홈'], ['exercise', '운동'], ['record', '기록'], ['dream', '꿈'], ['shop', '상점']];
-const SUB_VIEWS = { me: 'home', quest: 'home', walk: 'home', dex: 'home', settings: 'home', gachainfo: 'dream', league: 'home', friends: 'home', visit: 'home', stage: 'exercise', stagerun: 'exercise' };
+const SUB_VIEWS = { me: 'home', quest: 'home', walk: 'home', dex: 'home', settings: 'home', gachainfo: 'dream', league: 'home', friends: 'home', visit: 'home', stage: 'exercise', stagerun: 'exercise', raid: 'exercise' };
 const VIEWS = [...TABS.map(t => t[0]), ...Object.keys(SUB_VIEWS)];
 const VIEW_FN = {
   home: viewHome, exercise: viewExercise, record: viewRecord, dream: viewDream, shop: viewShop,
   me: viewMe, quest: viewQuest, walk: viewWalk, dex: viewDex, settings: viewSettings, gachainfo: viewGachaInfo, league: viewLeague, friends: viewFriends, visit: viewVisit,
   stage: viewStage, stagerun: viewStageRun, // stage.js
+  raid: viewRaid, // raids.js
 };
 
 function route() {
@@ -452,6 +453,7 @@ function render() {
   afterRender(u);
   if (state.levelUps.length) setTimeout(showLevelUps, 350);
   else if (u && u.league.result && state.view === 'home') setTimeout(showLeagueResult, 600);
+  else if (u && u.raids && state.view === 'home' && syncRaids(u).result) setTimeout(showRaidResult, 600);
   if (tour.i >= 0) requestAnimationFrame(drawTour);
 }
 
@@ -566,7 +568,7 @@ function viewHome(u) {
   const owned = ITEMS.filter(it => it.slot && (u.inventory[it.id] || 0) > 0);
   const mood = moodOf(u);
   const ws = walkState(u);
-  const bubble = ws === 'out' ? '헬냥이는 산책 중이에요. 곧 돌아온다냥!' : ws === 'back' ? '다녀왔다냥! 선물 가져왔다냥 🎁' : mood ? mood.msg : st.msg;
+  const bubble = ws === 'out' ? '헬냥이는 산책 중이에요. 곧 돌아온다냥!' : ws === 'back' ? '다녀왔다냥! 선물 가져왔다냥 🎁' : restToday(u) ? restLine() : mood ? mood.msg : st.msg; // 55번 휴식일 대사
 
   return `
   ${appBar(u)}
@@ -640,6 +642,7 @@ function viewExercise(u) {
   </header>
   ${m.parts.length ? `<p class="bonus-line">✨ 지금 보너스 코인 <b class="num">×${m.mult.toFixed(2)}</b>${xm.mult > 1 ? ` · 경험치 <b class="num">×${xm.mult.toFixed(2)}</b>` : ''} <span class="muted">(${m.parts.join(' · ')})</span></p>` : ''}
   ${stageEntryCard(u)}
+  ${raidEntryCard(u)}
   <div class="ex-grid">
     ${EXERCISES.map(ex => `
       <button class="card ex-card" data-action="start-ex" data-ex="${ex.id}">
@@ -1111,6 +1114,7 @@ const actions = {
     const u = me();
     if (!u || u.active) return;
     if (u.stageRun) { toast('진행 중인 스테이지를 먼저 끝내 주세요'); go('stagerun'); return; }
+    if (restGate(() => actions['start-ex'](el))) return; // 55번: 휴식일이면 취소할지 먼저 물어요
     u.active = { type: el.dataset.ex, startedAt: Date.now() };
     saveDB();
     render();
@@ -1128,7 +1132,7 @@ const actions = {
     const exp = workoutExp(u, sec);
     const t = now();
     u.active = null;
-    if (sec > 0) u.workouts.push({ t, type: ex.id, sec, kcal: round1(kcal), coins, exp });
+    if (sec > 0) { u.workouts.push({ t, type: ex.id, sec, kcal: round1(kcal), coins, exp }); raidAssign(u, u.workouts[u.workouts.length - 1]); } // 24번: 기본 보스
     u.coins += coins;
     gainExp(u, exp);
     saveDB();
@@ -1151,6 +1155,7 @@ const actions = {
       </div>
       ${bonus.parts.length && coins > 0 ? `<p class="small bonus-note">✨ 코인 보너스 ×${bonus.mult.toFixed(2)} (${bonus.parts.join(' · ')})</p>` : ''}
       <p class="small">지방으로 치면 약 ${Math.round((kcal / KCAL_PER_KG) * 1000)}g을 태운 셈이에요 (7,700kcal ≈ 1kg).${raw > MAX_WORKOUT_SEC ? '<br>3시간이 넘어서 3시간까지만 인정했어요.' : ''}</p>
+      ${raidPickHTML(u, t)}
       ${sec > 0 ? `<label class="btn btn-secondary btn-block proof-btn" role="button" tabindex="0">📷 사진으로 운동 인증하기 <input type="file" accept="image/*" capture="environment" hidden data-change="proof" data-t="${t}"></label>` : ''}
       <div class="modal-actions two">
         <button class="btn btn-ghost" data-action="close-modal">확인</button>

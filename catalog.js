@@ -227,7 +227,34 @@ const ATTEND = {
     { days: 30, reward: { shards: 40 } },
   ],
 };
-const SHIELD = { name: '출석 보호권', emoji: '🛡️', price: 500 };
+const SHIELD = { name: '출석 보호권', emoji: '🛡️', price: 300 }; // 55번 휴식일이 생겨서 500 → 300 [확정 2026-12-12]
+
+/* ---------------------------------------------------------
+   휴식일 (55번, 2026-12-12 결정)
+   [확정] 주 2일, 요일 고정 + 이번 주만 옮기기, 둘을 합쳐 2주(14일)에 1번 변경, 옮기기는 전날까지(내일 이후 날로만)
+   [확정] 휴식일에는 연속 출석·연속 운동이 끊기지 않고, 레이드 '운동 안 한 멤버'와 깨우기에서 빠져요
+   [확정] 휴식일 일퀘 구름담요 합계 25개 (평소 50개). 휴식일에 운동하면 취소할지 물어보고, 취소하면 돌려받아요(변경으로 안 셈)
+   휴식 퀘스트 내용·코인과 고양이 대사는 [임시]
+   --------------------------------------------------------- */
+const REST = {
+  perWeek: 2,
+  changeGapDays: 14,
+  // 휴식일 일퀘: 스트레칭(스스로 체크) + 물 + 기록 하나(날마다 돌아가며). 구름담요 10 + 8 + 7 = 25 [확정 합계]
+  quests: [
+    { id: 'r-stretch', title: '가볍게 스트레칭 5분 하기', metric: 'stretch', goal: 1, self: true, reward: { coins: 20, blankets: 10 } },
+    { id: 'r-water',   title: '물 4잔 마시기',           metric: 'water',   goal: 4, reward: { coins: 15, blankets: 8 } },
+  ],
+  rotate: [
+    { id: 'r-diary', title: '오늘 기분 일기 쓰기', metric: 'diary', goal: 1, reward: { coins: 15, blankets: 7 } },
+    { id: 'r-meal',  title: '식단 1번 기록하기',   metric: 'meals', goal: 1, reward: { coins: 15, blankets: 7 } },
+  ],
+  lines: [
+    '오늘은 푹 쉬는 날이다냥. 쉬는 것도 운동이다냥 💤',
+    '근육은 쉴 때 자란다냥… 쿨쿨…',
+    '오늘은 낮잠 데이다냥. 물 많이 마시라냥 💧',
+    '푹 쉬고 내일 같이 뛰자냥 💤',
+  ],
+};
 
 /* ---------------------------------------------------------
    고양이 산책 (22번) [확정: 30분·1시간·2시간·3시간, 길수록 좋은 보상 확률↑]
@@ -418,6 +445,118 @@ const FRIEND_BOTS = [
   { id: 'nuri',  nick: '누리러너',   cat: '누리', skin: 'dog',     bg: 'room',   items: ['toy'],                    stage: 3, mins: 35, days: 4, goal: 150, hi: '꿈속에서는 강아지라 달리기가 빠르다냥!' },
   { id: 'haru',  nick: '하루하루',   cat: '하루', skin: 'fox',     bg: 'aurora', items: ['plant', 'milk', 'gold'],  stage: 1, mins: 60, days: 5, goal: 240, hi: '한정 꿈에서 여우가 됐다냥. 부럽냥?', mobile: true },
 ];
+/* 친구 기록 경쟁 (46~49번, 2026-12-12 승인). 친구가 접속하지 않아도 친구가 남긴 기록과 겨뤄요.
+   [확정] 보상은 치장만(재화 없음): 누적 칭호(성공 1·10·30·100번) + 친구별 추월 배지.
+   [확정] 도전장: 3일 + 실패하면 한 번 3일 연장, 거절 불가, 같은 친구에게 진행 중 1개. 앱이 직접 센 기록만 인정.
+   [확정] 기록판: 기본 공개·항목별로 끄기. 인증된 기록 ✔, 인증 없는 기록 ⚠ (빼지 않아요).
+   [확정] 고스트: 스테이지 점수 40%·칼로리(거리) 30%·걸린 시간 30%. 실내는 소모 칼로리, 야외는 GPS로 잰 실제 이동 거리. 공식 도전은 일시정지 불가, 휴식·세는 방법·야외 공격 방식을 친구와 똑같이.
+   [임시] 세 기준을 점수로 바꾸는 계산식, 별 기준, 전시 칸 수, 봇이 도전장을 보내는 확률 */
+const RIVAL = {
+  challengeDays: 3,       // [확정] 도전장 기한
+  extendDays: 3,          // [확정] 실패하면 한 번 늘리는 기한
+  titles: [               // [확정] 도전 성공 누적 칭호
+    { n: 1,   name: '꼬리 밟은 냥', badge: '🐾' },
+    { n: 10,  name: '꼬리잡기 냥',  badge: '🧶' },
+    { n: 30,  name: '사냥꾼 냥',    badge: '🎯' },
+    { n: 100, name: '추격의 왕',    badge: '👑' },
+  ],
+  ghostPerDay: 3, // [확정 2026-12-12] 고스트 대결은 하루 3번(공식·연습·내 기록 남기기 모두)까지 경험치, 넘으면 보상 없이
+  ghostWeight: { score: 0.4, total: 0.3, time: 0.3 }, // [확정] 고스트 점수 비중 (total = 실내 소모 칼로리 / 야외 이동 거리)
+  stars: [50, 80],        // [임시] 스테이지 점수 50 이상 ★★, 80 이상 ★★★ (깨면 최소 ★)
+  shelfMax: 3,            // [임시] 냥이 방에 전시하는 추월 배지 수
+  logMax: 300,            // 도전장 판정에 쓰는 '앱이 센 기록' 보관 개수
+  historyMax: 50,
+  botSendChance: 0.35,    // 봇 친구가 한 주에 나에게 도전장을 보낼 확률 (미리 보기 전용)
+};
+// 기록판 항목 [확정 2026-12-12]. challenge: 도전장을 걸 수 있는 항목(앱이 직접 센 기록만 쓰는 것). 동작별 한 세트 최다는 rivals.js 가 STAGE_MOVES 로 채워요.
+const RIVAL_GROUPS = { time: '운동 시간', move: '동작별 최다 횟수', stage: '스테이지·탑', attend: '출석·연속' };
+const RIVAL_RECORDS = [
+  { key: 'longest',     group: 'time',   name: '한 번 최장 운동',    unit: '분', challenge: true },
+  { key: 'weekMin',     group: 'time',   name: '한 주 최다 운동',    unit: '분' },
+  { key: 'weekRate',    group: 'time',   name: '한 주 최고 달성률',  unit: '%' },
+  { key: 'guard',       group: 'move',   name: '버티기 최장',        unit: '초', challenge: true },
+  { key: 'towerSeason', group: 'stage',  name: '꿈의 탑 (이번 시즌)', unit: '층', challenge: true },
+  { key: 'towerAll',    group: 'stage',  name: '꿈의 탑 (역대)',     unit: '층' },
+  { key: 'stars',       group: 'stage',  name: '모험 별',            unit: '개' },
+  { key: 'dex',         group: 'stage',  name: '몬스터 도감',        unit: '종' },
+  { key: 'streakMax',   group: 'attend', name: '최장 연속 출석',     unit: '일' },
+  { key: 'exStreak',    group: 'attend', name: '최장 연속 운동',     unit: '일' },
+  { key: 'attendTotal', group: 'attend', name: '누적 출석',          unit: '일' },
+];
+// 봇 친구의 기록 경쟁 성격 [임시 콘텐츠]. lvl: 0~1 실력, proof: 타이머 운동을 인증하는지, hide: 끈 기록판 묶음,
+// count·rest·outMode·outKind: 고스트를 남길 때 쓴 환경 (실내 세는 방법·휴식 길이, 야외 공격 방식·운동 종류)
+const FRIEND_BOT_RIVAL = {
+  bori:  { lvl: 0.55, proof: true,  hide: [],         count: 'beat',   rest: 60,  outMode: 'voice', outKind: 'walk' },
+  mochi: { lvl: 0.35, proof: false, hide: ['attend'], count: 'beat',   rest: 90,  outMode: 'time',  outKind: 'walk' },
+  kong:  { lvl: 0.85, proof: false, hide: [],         count: 'sensor', rest: 30,  outMode: 'gps',   outKind: 'run' },
+  dubu:  { lvl: 0.25, proof: true,  hide: ['move'],   count: 'beat',   rest: 120, outMode: 'voice', outKind: 'walk' },
+  nuri:  { lvl: 0.6,  proof: true,  hide: [],         count: 'sensor', rest: 60,  outMode: 'gps',   outKind: 'run' },
+  haru:  { lvl: 0.75, proof: true,  hide: [],         count: 'sensor', rest: 60,  outMode: 'voice', outKind: 'run' },
+};
+/* 협동 보스 레이드 (24번) + 그룹(길드, 50번) — 2026-12-12 결정. 웹은 봇 친구·봇 그룹으로 미리 보기.
+   [확정] 친구 파티(2~4명)와 그룹(최대 30명, 공개 검색 + 그룹장 승인) 둘 다. 보스는 일주일(월~일)에 한 마리.
+   [확정] 모든 운동이 데미지, 앱이 센 운동(스테이지·사진 인증)은 더 세게. 운동 하나는 파티·그룹 보스 중 하나에만(결과 창에서 고르기).
+   [확정] 난이도 3단계를 멤버 투표로(금~일), 그날 운동 안 한 멤버 수만큼 보스 회복.
+   [확정] 보상: 코인(작게, 한정 가격은 그대로) + 치장(보스 방 소품·누적 칭호·그룹 깃발 장식·MVP 배지). 기여 순위표.
+   [확정] 그룹 소통은 정해진 문장·스티커만. 금칙어·신고·제재·그룹장 승계는 docs/기능_아이디어.md '협동 보스 레이드' 참고. */
+const RAID = {
+  dmgPerMin: 10,          // [임시] 운동 1분 = 데미지 10
+  proofMult: 1.5,         // [임시] 앱이 센 운동(스테이지·사진 인증) 배수
+  diffs: {                // [임시] 1인 주간 기준(분) · 1인 평균 코인
+    easy:   { name: '쉬움',   emoji: '🌱', perWeek: 90,  coins: 100 },
+    normal: { name: '보통',   emoji: '🔥', perWeek: 150, coins: 150 },
+    hard:   { name: '어려움', emoji: '💀', perWeek: 250, coins: 220 },
+  },
+  healRate: 0.5,          // [임시] 안 한 멤버 1명당 1인 하루치(perWeek ÷ 7)의 50% 회복
+  minMin: 30,             // [임시] 최소 참여: 그 레이드에 넣은 운동 30분
+  baseShare: 0.4,         // [임시] 코인 중 최소 참여자에게 똑같이 나누는 비율 (나머지는 기여 비율)
+  capMult: 2,             // [임시] 한 사람은 평균 코인의 2배까지
+  partyMin: 2, partyMax: 4,
+  groupMax: 30,
+  subMax: 2,              // [확정] 부그룹장 최대 2명
+  leaderAwayDays: 14,     // [임시] 그룹장 미접속 자동 승계
+  voteDays: [5, 6, 0],    // [임시] 금·토·일에 다음 주 난이도 투표 (getDay)
+  nameLen: [2, 12], introMax: 40, // [임시]
+  stickerPerDay: 10,      // [임시] 응원 하루 보내기 한도
+  hideReports: 5,         // [임시] 서로 다른 5명 신고 → 검색에서 자동 숨김 (서버 단계)
+  reviewDays: 7,          // [확정] 금칙어 운영자 검토 7일 안
+  botApproveMs: 60000,    // 미리 보기: 봇 그룹장이 가입 신청을 1분 뒤 승인
+  titles: [               // [확정] 잡은 수(파티·그룹 합산) 누적 칭호
+    { n: 1,  name: '꿈 지킴이 견습냥' },
+    { n: 5,  name: '꿈 지킴이' },
+    { n: 20, name: '꿈 수호대장' },
+    { n: 50, name: '꿈나라 영웅' },
+  ],
+};
+// [확정] 꿈나라의 재난 4마리를 매주 차례로. 이야기는 초안, 소품 이름은 [임시]
+const RAID_BOSSES = [
+  { id: 'tapir', emoji: '🐘', name: '꿈 먹는 맥',     prop: '맥 인형',     propEmoji: '🧸', story: '고양이들의 꿈을 후루룩 먹어치워요. 운동한 날의 꿈은 너무 튼튼해서 못 씹어요. 다 같이 튼튼한 꿈을 꾸면 배가 불러 돌아가요.' },
+  { id: 'fog',   emoji: '🌫️', name: '새벽 안개 거인', prop: '안개 랜턴',   propEmoji: '🏮', story: '꿈과 아침 사이를 막아 아무도 깨지 못하게 해요. 모두 부지런히 움직이면 안개가 걷혀요.' },
+  { id: 'whale', emoji: '🐳', name: '악몽 고래',      prop: '고래 꿈 어항', propEmoji: '🐠', story: '꿈의 바다 밑에서 꼬리를 쳐 큰 소용돌이를 일으켜요. 여럿이 함께 노를 저으면 소용돌이를 빠져나가요.' },
+  { id: 'clock', emoji: '🕰️', name: '멈춘 시계탑',    prop: '멈춘 시계',   propEmoji: '⏰', story: '꿈속 시간을 멈춰 아무도 자라지 못하게 해요. 모두의 발걸음 소리가 모이면 시곗바늘이 다시 돌아가요.' },
+];
+// [확정] 정해진 문장·스티커만 (자유 채팅 없음). 문장은 [임시]
+const RAID_PHRASES = ['힘내자냥! 💪', '오늘 운동 완료! 🐾', '보스 체력 얼마 안 남았어요!', '같이 하자냥 😺', '수고했어요 🌙', '내일도 함께해요 ☀️'];
+const GROUP_EMBLEMS = ['🌙', '⭐', '🐾', '🔥', '🌸', '🍀', '🌊', '⚡'];
+/* 금칙어 (50번). [확정] 4종: 욕설·비하·성적 / 혐오·차별 / 개인정보·광고·도박 / 사칭.
+   실제 욕설·혐오 목록은 서버에 두고 운영자가 고쳐요(공개 목록 후보: 헬냥이/길드 비속어 검토목록). 웹에는 미리 보기용 예시만 넣었어요. */
+const BANNED_WORDS = {
+  abuse: ['나쁜말'],                       // 미리 보기용 예시 (실제 목록은 서버)
+  hate: ['혐오말'],                        // 미리 보기용 예시 (실제 목록은 서버)
+  ad: ['대출', '토토', '카지노', '바카라', '도박', '홍보', '광고', '무료충전', '코인지급', '오픈채팅', '오픈톡', '카톡', '카카오톡', '텔레그램', '인스타'],
+  fake: ['운영자', '운영진', '관리자', '공식', '트윈핏', 'twinfit', '헬냥이', 'admin', 'staff', 'gm'],
+};
+const BANNED_EXCEPT = ['시발점']; // 잘못 걸리는 말 (운영자가 더해요)
+// 미리 보기용 봇 그룹 [임시]. size = 멤버 수, mins·days = 멤버 평균 운동
+const RAID_BOT_GROUPS = [
+  { id: 'g-moon',  name: '달빛 산책단',   emblem: '🌙', intro: '저녁마다 같이 걸어요. 초보 환영!',          size: 18, mins: 30, days: 4 },
+  { id: 'g-squat', name: '스쿼트 냥냥회', emblem: '🔥', intro: '하루 스쿼트 100개 도전 중',                 size: 27, mins: 45, days: 5 },
+  { id: 'g-dawn',  name: '새벽 기상 클럽', emblem: '☀️', intro: '6시 기상, 아침 운동 인증해요',              size: 12, mins: 35, days: 5 },
+  { id: 'g-cozy',  name: '느긋한 고양이들', emblem: '🌸', intro: '무리하지 않고 꾸준히, 주 3회 목표',          size: 9,  mins: 20, days: 3 },
+  { id: 'g-full',  name: '꽉 찬 원정대',  emblem: '⭐', intro: '인원이 가득 찼어요',                         size: 30, mins: 40, days: 5 },
+];
+const RAID_NICKS = ['콩떡', '보송', '말랑', '구름', '호떡', '뭉치', '찹쌀', '단풍', '별사탕', '솜사탕', '모카', '라떼', '두유', '감자', '고구마', '밤톨', '도토리', '쿠키', '젤리', '마루'];
+
 // 친구 소식 (37번): 숫자 대신 고양이 이야기로 보여줘요
 const FRIEND_FEED = [
   '{nick}네 {cat}가 {ex} {min}분을 마치고 쿨쿨 잠들었다냥.',
@@ -546,9 +685,9 @@ const STAGE_WORLDS = {
 // 보상 [임시]: 운동 코인·경험치는 평소처럼 따로 받아요. 아래는 스테이지를 깼을 때 더 주는 보상이에요.
 const STAGE_REWARD = {
   first: chapter => ({ coins: 60 + 20 * chapter }),      // 모험 스테이지 첫 클리어 (chapter 0부터)
-  repeat: { coins: 15 },                                  // 이미 깬 모험 스테이지를 다시 깼을 때
+  repeat: {},                                             // [확정 2026-12-12] 이미 깬 스테이지를 다시 하면 경험치만 (코인 없음)
   bossFirst: chapter => ({ coins: 200 + 50 * chapter, blankets: 50 }), // [확정: 보스 첫 클리어 구름담요] 개수는 [임시]
-  bossRepeat: { coins: 40 },
+  bossRepeat: {},
   daily: { coins: 80 },                                   // 오늘의 스테이지 (실내·야외 각각 하루 1번)
 };
 /* 꿈의 탑 — 시즌제 (2026-12-12 결정)

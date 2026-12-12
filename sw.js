@@ -9,11 +9,11 @@
    ========================================================= */
 'use strict';
 
-const CACHE = 'twinfit-v8';
+const CACHE = 'twinfit-v12';
 const META = 'twinfit-meta';          // 알림 설정을 앱과 주고받는 곳 (앱의 localStorage는 여기서 못 읽어요)
 const REMINDER_URL = './__reminder.json';
 const SHELL = [
-  './', './index.html', './style.css', './catalog.js', './features.js', './stage.js', './app.js', './manifest.webmanifest',
+  './', './index.html', './style.css', './catalog.js', './features.js', './stage.js', './rivals.js', './raids.js', './rest.js', './app.js', './manifest.webmanifest',
   './assets/pixel/logo-pixel-48-1x.webp', './assets/pixel/icon-192.png', './assets/pixel/icon-pixel.png', './assets/logo.webp',
   ...[0, 1, 2, 3, 4, 5].map(n => `./assets/cat-${n}.webp`),
   ...['walk', 'pilates', 'hike', 'cycle'].map(n => `./assets/ex-${n}.webp`),

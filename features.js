@@ -76,10 +76,13 @@ function normalizeExtra(u) {
   u.expDay = u.expDay || { day: null };
   normalizeFriends(u); // 33~44번 친구 (봇 친구로 미리 보기)
   normalizeStage(u);   // 45번 스테이지 (stage.js)
+  normalizeRivals(u);  // 46~49번 친구 기록 경쟁 (rivals.js)
+  normalizeRaids(u);   // 24·50번 협동 레이드·그룹 (raids.js)
+  normalizeRest(u);    // 55번 휴식일 (rest.js)
 }
 /* 경험치가 생기기 전의 기록으로 경험치를 계산해요 (운동 시간 + 출석·식단·일기) */
 function backfillExp(u) {
-  const ex = u.workouts.reduce((s, w) => s + Math.floor((w.sec / 60) * EXP_PER_MIN), 0);
+  const ex = u.workouts.reduce((s, w) => s + (w.free ? 0 : Math.floor((w.sec / 60) * EXP_PER_MIN)), 0);
   return ex + u.attend.days.length * EXP_ACTIONS.attend.exp + u.meals.length * EXP_ACTIONS.meal.exp + u.diary.length * EXP_ACTIONS.diary.exp;
 }
 
@@ -126,6 +129,12 @@ function seedDemoExtra(u) {
   u.friends.duelLog = [{ with: 'mochi', kind: 'normal', start: t - 12 * DAY_MS, end: t - 5 * DAY_MS, me: 84, them: 71, outcome: 'win', reward: FRIEND.duel.win }];
   u.friends.guestDex = { mochi: t - 2 * DAY_MS };
   seedDemoStage(u); // 45번 스테이지: 실내 1-2까지, 꿈의 탑 3층, 몬스터 4종 (stage.js)
+  seedDemoRivals(u); // 46~49번: 받은·보낸 도전장, 지난 도전장 2개, 추월 배지 1개 (rivals.js)
+  seedDemoRaids(u);  // 24·50번: 봇 친구 파티 + 봇 그룹, 지난주 결과 (raids.js)
+  // 55번 휴식일: 오늘 요일 + 사흘 뒤 요일로 정해 둬서 체험 계정에서 바로 낮잠·휴식 퀘스트를 볼 수 있어요
+  const wd0 = new Date(t).getDay();
+  u.rest.plan = [{ from: addDays(weekKey(), -28), wd: [wd0, (wd0 + 3) % 7] }];
+  u.rest.prompted = true;
   u.exp = backfillExp(u) + 2600; // 체험 계정은 레벨 6쯤에서 시작해요
   u.lvRewarded = levelInfo(u.exp).level;
 }
@@ -365,7 +374,7 @@ function pullOne(u, type) {
    --------------------------------------------------------- */
 function statsIn(u, [from, to]) {
   const inR = t => t >= from && t < to;
-  const ws = u.workouts.filter(w => inR(w.t));
+  const ws = u.workouts.filter(w => inR(w.t) && !w.free); // free = 보상 없이 한 운동 (퀘스트·리그에 안 들어가요)
   let water = 0;
   Object.entries(u.water).forEach(([k, n]) => { if (inR(parseDay(k))) water += n; });
   const meals = u.meals.filter(m => inR(m.t)).length;
@@ -378,16 +387,18 @@ function statsIn(u, [from, to]) {
   };
 }
 const todayStats = u => statsIn(u, rangeOfDay(dayKey()));
-function dailyQuests() {
+function dailyQuests(u) {
+  if (u && restToday(u)) return restQuests(); // 55번: 휴식일에는 가벼운 휴식 퀘스트
   const idx = Math.abs(daysBetween('2026-01-01', dayKey())) % DAILY_APP_QUESTS.length;
   return [...DAILY_QUESTS, DAILY_APP_QUESTS[idx]];
 }
 function questRows(u) {
   syncDay(u);
   const ds = todayStats(u), ws = statsIn(u, rangeOfWeek(weekKey()));
+  ds.stretch = restStretched(u) ? 1 : 0; // 휴식 퀘스트 '스트레칭'은 스스로 체크해요
   const row = (q, s, done) => ({ ...q, cur: Math.min(q.goal, Math.floor(s[q.metric])), ok: s[q.metric] >= q.goal, done: done.includes(q.id) });
   return {
-    daily: dailyQuests().map(q => row(q, ds, u.quests.done)),
+    daily: dailyQuests(u).map(q => row(q, ds, u.quests.done)),
     weekly: WEEKLY_QUESTS.map(q => row(q, ws, u.quests.wdone)),
   };
 }
@@ -405,13 +416,17 @@ function checkIn(u) {
   if (a.days.includes(today)) return null;
   const notes = [], got = [];
   const gap = a.last ? daysBetween(a.last, today) : null;
+  // 빠뜨린 날 중 휴식일(55번)은 그냥 넘어가고, 나머지는 보호권으로 막아요
+  const missed = gap > 1 ? Array.from({ length: gap - 1 }, (_, i) => addDays(a.last, i + 1)) : [];
+  const rested = missed.filter(k => isRestDay(u, k)), bare = missed.filter(k => !isRestDay(u, k));
   if (gap === 1) a.streak++;
-  else if (gap > 1 && a.streak > 0 && u.shields >= gap - 1) {
-    const use = gap - 1;
-    u.shields -= use;
-    for (let i = 1; i <= use; i++) a.shielded.push(addDays(a.last, i));
+  else if (gap > 1 && a.streak > 0 && u.shields >= bare.length) {
+    u.shields -= bare.length;
+    a.shielded.push(...bare);
+    (a.rested = a.rested || []).push(...rested);
     a.streak++;
-    notes.push(`${SHIELD.emoji} 보호권 ${use}개로 연속 출석을 지켰어요`);
+    if (rested.length) notes.push(`💤 휴식일 ${rested.length}일은 쉬어도 연속 출석이 이어졌어요`);
+    if (bare.length) notes.push(`${SHIELD.emoji} 보호권 ${bare.length}개로 연속 출석을 지켰어요`);
   } else {
     if (gap > 1 && a.streak > 1) notes.push(`연속 출석이 ${a.streak}일에서 끊겼어요. 다시 시작해요!`);
     a.streak = 1;
@@ -652,7 +667,7 @@ function roomHTML(u, p, pop) {
   const mobile = mobileId ? SEASON_ITEMS[Number(mobileId.split('-')[1])] : null;
   const bg = bgById(currentBgId(u));
   const ws = walkState(u);
-  const label = `냥이 방(${bg.name}): ${ws === 'out' ? '헬냥이는 산책 중' : STAGES[p.stage].name + ' 고양이'}${owned.length ? ', ' + owned.map(i => i.name).join(', ') : ''}${guest ? ', 손님 ' + guest.name : ''}${fguest ? `, ${fguest.nick}네 ${fguest.cat}` : ''}`;
+  const label = `냥이 방(${bg.name}): ${ws === 'out' ? '헬냥이는 산책 중' : STAGES[p.stage].name + ' 고양이' + ((u.rest ? restToday(u) : u.napping) ? ', 낮잠 중' : '')}${owned.length ? ', ' + owned.map(i => i.name).join(', ') : ''}${guest ? ', 손님 ' + guest.name : ''}${fguest ? `, ${fguest.nick}네 ${fguest.cat}` : ''}`;
   const editing = !!state.roomEdit && owned.length > 0;
   const posStyle = it => { const q = u.roomPos[it.id]; return q ? ` style="left:${q.x}%;top:${q.y}%;right:auto;bottom:auto"` : ''; };
   const itemHTML = it => {
@@ -662,14 +677,17 @@ function roomHTML(u, p, pop) {
       : `<div class="room-item slot-${it.slot}${blendCls(ASSETS.item[it.id])}"${posStyle(it)} title="${it.name}">${inner}</div>`;
   };
   const mood = moodOf(u);
+  const nap = u.rest ? restToday(u) : !!u.napping; // 55번 휴식일: 하루 종일 낮잠 (봇 친구 방은 napping)
   const cat = ws === 'out'
     ? `<div class="away-sign"><span aria-hidden="true">🐾</span><b>산책 중</b><span class="num" data-live="walk">${fmtLeft(walkEnd(u) - now())}</span></div>`
-    : `<div class="cat-slot${pop ? ' pop' : ''}${equippedSkin(u).id === 'basic' ? blendCls(ASSETS.cat[p.stage]) : ''}">${catArt(p.stage, { skin: equippedSkin(u), full: mood && mood.full })}</div>`;
+    : `<div class="cat-slot${pop ? ' pop' : ''}${nap ? ' napping' : ''}${equippedSkin(u).id === 'basic' ? blendCls(ASSETS.cat[p.stage]) : ''}">${catArt(p.stage, { skin: equippedSkin(u), full: mood && mood.full })}${nap ? '<span class="nap-z" aria-hidden="true">💤</span>' : ''}</div>`;
   return `<div class="room bg-${bg.id}${editing ? ' editing' : ''}" ${editing ? 'role="group" aria-label="냥이 방 꾸미기: 물건을 끌어서 옮겨요"' : `role="img" aria-label="${esc(label)}"`} data-room>
       <div class="window"></div>
       <div class="shelf"></div>
       ${mobile ? `<div class="room-mobile" title="${mobile.name}">${mobile.emoji}</div>` : ''}
       ${u.stage ? towerTrophyHTML(u) : ''}
+      ${u.rivals ? rivalShelfHTML(u) : ''}
+      ${u.raids ? raidPropsHTML(u) : ''}
       ${owned.map(itemHTML).join('')}
       ${cat}
       ${guest && ws !== 'out' ? `<button class="room-guest" data-action="detail" data-kind="guest" data-id="${guest.id}" title="${esc(guest.name)}">${guest.emoji}</button>` : ''}
@@ -715,7 +733,8 @@ function viewQuest(u) {
   return `${subHead('퀘스트 · 출석', '매일 조금씩, 헬냥이와 함께')}
   ${attendCard(u)}
   <section class="card">
-    <div class="card-head"><h3>오늘의 퀘스트</h3><span class="small muted">자정에 바뀌어요</span></div>
+    <div class="card-head"><h3>${restToday(u) ? '💤 오늘의 휴식 퀘스트' : '오늘의 퀘스트'}</h3><span class="small muted">자정에 바뀌어요</span></div>
+    ${restToday(u) ? '<p class="small muted" style="margin:-4px 0 10px">오늘은 휴식일이라 가벼운 퀘스트가 나와요. 휴식일 일퀘 구름담요는 25개예요.</p>' : ''}
     ${questList(qs.daily, 'daily')}
   </section>
   <section class="card">
@@ -729,6 +748,7 @@ function questList(rows, kind) {
     <div class="q-main"><b>${r.title}</b><span class="q-reward">${rewardText(r.reward)}</span>${progressBar(r.cur, r.goal, r.title)}<span class="q-num num">${fmtInt(r.cur)} / ${fmtInt(r.goal)}</span></div>
     ${r.done ? '<span class="q-state">완료 ✓</span>'
       : r.ok ? `<button class="btn btn-primary btn-sm" data-action="claim-quest" data-kind="${kind}" data-id="${r.id}">받기</button>`
+      : r.self ? '<button class="btn btn-secondary btn-sm" data-action="rest-stretch">했어요</button>'
       : '<span class="q-state muted">진행 중</span>'}
   </li>`).join('')}</ul>`;
 }
@@ -740,8 +760,8 @@ function attendCard(u) {
   for (let i = 0; i < first.getDay(); i++) cells.push('<span class="cal-cell empty"></span>');
   for (let d = 1; d <= daysIn; d++) {
     const k = `${y}-${pad2(m)}-${pad2(d)}`;
-    const on = u.attend.days.includes(k), sh = u.attend.shielded.includes(k);
-    cells.push(`<span class="cal-cell${on ? ' on' : ''}${sh ? ' shield' : ''}${k === today ? ' today' : ''}" aria-label="${m}월 ${d}일${on ? ' 출석' : sh ? ' 보호권' : ''}"><span class="cal-d">${d}</span>${on ? '<i class="stamp" aria-hidden="true">🐾</i>' : sh ? '<i aria-hidden="true">🛡️</i>' : ''}</span>`);
+    const on = u.attend.days.includes(k), sh = u.attend.shielded.includes(k), rs = !on && !sh && isRestDay(u, k);
+    cells.push(`<span class="cal-cell${on ? ' on' : ''}${sh ? ' shield' : ''}${rs ? ' rest' : ''}${k === today ? ' today' : ''}" aria-label="${m}월 ${d}일${on ? ' 출석' : sh ? ' 보호권' : rs ? ' 휴식일' : ''}"><span class="cal-d">${d}</span>${on ? '<i class="stamp" aria-hidden="true">🐾</i>' : sh ? '<i aria-hidden="true">🛡️</i>' : rs ? '<i aria-hidden="true">💤</i>' : ''}</span>`);
   }
   const ms = ATTEND.monthly.map(x => `<span class="ms${monthDays >= x.days ? ' got' : ''}"><b>${x.days}일</b>${rewardText(x.reward)}</span>`).join('');
   return `<section class="card attend-card">
@@ -749,7 +769,7 @@ function attendCard(u) {
     <div class="cal-week" aria-hidden="true">${'일월화수목금토'.split('').map(c => `<span>${c}</span>`).join('')}</div>
     <div class="calendar">${cells.join('')}</div>
     <div class="milestones" aria-label="이번 달 누적 출석 보상">${ms}</div>
-    <p class="small muted attend-info">${SHIELD.emoji} ${SHIELD.name} <b class="num">${u.shields}</b>개 · 출석을 하루 빠뜨려도 보호권이 있으면 연속 출석이 이어져요</p>
+    <p class="small muted attend-info">${SHIELD.emoji} ${SHIELD.name} <b class="num">${u.shields}</b>개 · 출석을 하루 빠뜨려도 보호권이 있으면 연속 출석이 이어져요. 💤 휴식일은 보호권 없이도 이어져요</p>
     ${attendedToday(u) ? '<button class="btn btn-block" disabled>오늘 출석 완료 🐾</button>'
       : `<button class="btn btn-primary btn-block" data-action="check-in">출석 도장 찍기 (+${rewardText(ATTEND.daily)})</button>`}
   </section>`;
@@ -1096,6 +1116,7 @@ function viewSettings(u) {
     <label class="switch-row"><span><b>운동 알림</b><span class="small muted">그날 운동을 안 했으면 정한 시각에 알려줘요. 앱이 열려 있을 때는 정확히, 설치한 앱(크롬)에서는 닫혀 있어도 브라우저가 정한 때에 알려줄 수 있어요</span></span><input type="checkbox" class="switch" data-change="notify"${s.notify ? ' checked' : ''}></label>
     ${s.notify ? `<label class="field" style="margin-top:10px"><span>알림 시각</span><input type="time" value="${s.notifyAt}" data-change="notify-at"></label>` : ''}
   </section>
+  ${restCard(u)}
   ${installCard()}
   ${backupCard(u)}
   <section class="card">
@@ -1811,6 +1832,7 @@ function endTour(done) {
   document.getElementById('app').inert = false;
   const u = me();
   if (u) { u.tourDone = true; saveDB(); }
+  if (u && !u.rest.prompted && !u.rest.plan.length) { setTimeout(openRestIntro, done ? 400 : 200); return; } // 55번: 첫 안내 끝에서 쉬는 요일 고르기
   if (done) toast('이제 같이 시작해 볼까요? 🐾');
 }
 function drawTour() {
@@ -2170,6 +2192,7 @@ function removeFriend(u, id) {
   delete F.since[id];
   if (F.quest && F.quest.with === id && !F.quest.claimed) F.quest = null; // 짝이 없어지면 이번 주 퀘스트도 없어져요
   if (F.duel && F.duel.with === id) F.duel = null;                      // 진행 중인 대결은 보상 없이 끝나요
+  if (u.rivals) { delete u.rivals.inbox[id]; delete u.rivals.out[id]; } // 진행 중인 도전장도 없어져요 (46번)
 }
 function blockFriend(u, id) {
   removeFriend(u, id);
@@ -2190,6 +2213,7 @@ function nudgeFriend(u, id) {
   const F = syncFriends(u), bot = botById(id);
   if (!isFriend(u, id)) return '친구만 깨울 수 있어요.';
   if (botDoneToday(bot)) return '오늘은 이미 운동했어요.';
+  if (botRestDay(bot, dayKey())) return '오늘은 휴식일이라 낮잠 중이에요. 깨우지 말아 주세요 💤';
   if (F.sent.nudge.includes(id)) return '오늘은 이미 깨웠어요.';
   if (F.sent.nudge.length >= FRIEND.nudgePerDay) return `깨우기는 하루 ${FRIEND.nudgePerDay}번까지 할 수 있어요.`;
   F.sent.nudge.push(id);
@@ -2257,7 +2281,7 @@ function claimGift(u, from) {
   if (u.friends.giftLog.length > 30) u.friends.giftLog.length = 30;
   return g;
 }
-const friendInboxCount = u => (cheersClaimable(u) > 0 ? 1 : 0) + giftsClaimable(u).length;
+const friendInboxCount = u => (cheersClaimable(u) > 0 ? 1 : 0) + giftsClaimable(u).length + rivalInboxCount(u);
 
 /* ---------- 39번: 친구 퀘스트 (둘이 합쳐 한 주 목표) ---------- */
 function setQuestPartner(u, id) {
@@ -2372,19 +2396,21 @@ function botRoomUser(b) { // roomHTML 에 넘기는 봇의 방 (손님·기분�
     id: 'bot:' + b.id, inventory: Object.fromEntries(b.items.map(i => [i, 1])), roomPos: {},
     seasonItems: b.mobile ? [seasonOf().id] : [], bg: b.bg, skin: b.skin,
     walk: null, walkDay: dayKey(), meals: [], water: {}, workouts: [],
+    napping: !botDoneToday(b) && botRestDay(b, dayKey()), // 55번: 휴식일인 친구 고양이는 낮잠 중
   };
 }
 function friendStatus(b) {
   const d = botDoneToday(b);
-  return d ? `오늘 ${d.ex.name} 완료` : '오늘은 아직 쉬는 중';
+  return d ? `오늘 ${d.ex.name} 완료` : botRestDay(b, dayKey()) ? '오늘은 휴식일 · 낮잠 중 💤' : '오늘은 아직 쉬는 중';
 }
 
 function viewFriends(u) {
   const F = syncFriends(u), tab = state.friendTab || 'list';
   if (F.duelResult) setTimeout(showDuelResult, 300);
-  const body = tab === 'together' ? friendsTogetherHTML(u) : tab === 'add' ? friendsAddHTML(u) : friendsListHTML(u);
+  const body = tab === 'together' ? friendsTogetherHTML(u) : tab === 'rival' ? friendsRivalHTML(u) : tab === 'add' ? friendsAddHTML(u) : friendsListHTML(u);
+  const due = Object.keys(syncRivals(u).inbox).length;
   return `${subHead('친구', '같이 운동하면 헬냥이도 신나요')}
-  ${segTabs('friendTab', [['list', `친구 ${F.list.length}`], ['together', '함께 하기'], ['add', '찾기·초대']], tab)}
+  ${segTabs('friendTab', [['list', `친구 ${F.list.length}`], ['together', '함께 하기'], ['rival', `기록 경쟁${due ? ` ${due}` : ''}`], ['add', '찾기·초대']], tab)}
   ${body}
   ${protoNote('지금은 봇 친구와 함께하는 미리 보기예요. 진짜 친구는 서버가 생기면 맺을 수 있어요. 횟수·보상 숫자는 임시값이에요.')}`;
 }
@@ -2538,22 +2564,23 @@ function viewVisit(u) {
 function openFriend(id) {
   const u = me(), b = botById(id);
   if (!b) return;
-  const F = syncFriends(u), friend = isFriend(u, id), done = botDoneToday(b);
+  const F = syncFriends(u), friend = isFriend(u, id), done = botDoneToday(b), resting = !done && botRestDay(b, dayKey());
   const wk = botStatsIn(b, rangeOfWeek(weekKey()));
   const btn = (action, label, off, cls = 'btn-secondary btn-sm') => `<button class="btn ${cls}" data-action="${action}" data-id="${id}"${off ? ' disabled' : ''}>${label}</button>`;
   const full = sentCount(F) >= FRIEND.sendPerDay;
   openModal(`<div class="modal-preview">${catSVG(b.stage, { skin: skinById(b.skin), label: b.cat })}</div>
     <h3>${b.nick}</h3>
     <p class="small muted">${b.cat} · ${skinById(b.skin).name} · ${friend ? `${fmtDateLong(F.since[id] || now())}부터 친구` : '아직 친구가 아니에요'}</p>
-    <p class="small">${done ? `오늘 ${done.ex.emoji} ${done.ex.name}을(를) 마쳤어요.` : '오늘은 아직 운동하지 않았어요.'} 이번 주 ${wk.min}분</p>
+    <p class="small">${done ? `오늘 ${done.ex.emoji} ${done.ex.name}을(를) 마쳤어요.` : resting ? '오늘은 휴식일이라 낮잠 중이에요 💤' : '오늘은 아직 운동하지 않았어요.'} 이번 주 ${wk.min}분</p>
     ${friend ? `<div class="fr-actions">
       ${btn('friend-visit', '🏠 방 구경')}
       ${btn('friend-pet', F.sent.pet.includes(id) ? '🐾 쓰다듬음' : '🐾 쓰다듬기', F.sent.pet.includes(id) || full)}
       ${btn('friend-cheer', F.sent.cheer.includes(id) ? '💪 응원함' : '💪 응원하기', F.sent.cheer.includes(id) || full)}
-      ${btn('friend-nudge', F.sent.nudge.includes(id) ? '⏰ 깨웠어요' : '⏰ 깨우기', !!done || F.sent.nudge.includes(id) || F.sent.nudge.length >= FRIEND.nudgePerDay)}
+      ${btn('friend-nudge', F.sent.nudge.includes(id) ? '⏰ 깨웠어요' : resting ? '💤 낮잠 중' : '⏰ 깨우기', !!done || resting || F.sent.nudge.includes(id) || F.sent.nudge.length >= FRIEND.nudgePerDay)}
       ${btn('friend-gift', F.sent.gift.includes(id) ? '🎁 선물함' : '🎁 선물하기', F.sent.gift.includes(id) || F.sent.gift.length >= FRIEND.giftPerDay)}
       ${btn('friend-quest-pick', '🤝 퀘스트 짝', !!F.quest)}
       ${btn('friend-duel', '⚔️ 대결 신청', !!F.duel)}
+      ${btn('rival-send-pick', '📜 도전장', !!u.rivals.out[id])}
     </div>
     <p class="fr-danger small"><button class="link-btn" data-action="friend-remove" data-id="${id}">친구 끊기</button> · <button class="link-btn" data-action="friend-block" data-id="${id}">차단</button> · <button class="link-btn" data-action="friend-report" data-id="${id}">신고</button></p>
     <div class="modal-actions"><button class="btn btn-ghost" data-action="close-modal">닫기</button></div>`
@@ -2575,6 +2602,7 @@ function showDuelResult() {
 }
 /* 친구 고양이 손님이 처음 오면 도감에 적어요 (홈을 그린 뒤 noteGuest 에서 불러요) */
 function noteFriendGuest(u) {
+  syncRivals(u); flushRivalNotes(u); // 46·47번: 받은 도전장·결과 알림
   const b = friendGuestToday(u);
   if (!b || u.friends.guestDex[b.id] || walkState(u) === 'out') return;
   u.friends.guestDex[b.id] = now();
