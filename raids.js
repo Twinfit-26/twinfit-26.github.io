@@ -433,7 +433,8 @@ function viewRaid(u) {
   </section>
   ${segTabs('raidTab', [['party', `🤝 친구 파티`], ['group', `🏰 그룹`], ['log', '지난 레이드']], tab)}
   ${tab === 'group' ? raidGroupHTML(u) : tab === 'log' ? raidLogHTML(u) : raidPartyHTML(u)}
-  ${protoNote('지금은 봇 친구·봇 그룹과 함께하는 미리 보기예요. 실제 파티·그룹은 서버가 생기면 만들 수 있어요. 숫자는 임시값이에요.')}`;
+  ${protoNote('지금은 봇 친구·봇 그룹과 함께하는 미리 보기예요.')}
+  ${protoNote('실제 파티·그룹은 서버가 생기면 만들 수 있어요. 숫자는 임시값이에요.', true)}`;
 }
 function raidBossCard(u, st) {
   const D = RAID.diffs[st.diff], b = st.boss, end = parseDay(addDays(st.week, 7));

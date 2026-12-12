@@ -47,6 +47,7 @@ function viewLocked(u, view) { const id = VIEW_LOCK[view]; return id && !isOpen(
 const GUIDES = [
   { id: 'first', name: '첫 안내', emoji: '🐾', view: 'home', must: true, steps: [
     { view: 'home', sel: '.room-card', say: '안녕하다냥! 나는 헬냥이다냥. 여기는 내 방이다냥. 네 체중이 목표에 가까워질수록 나도 같이 변한다냥!' },
+    { view: 'home', sel: '.fs-btn', skipIf: () => !showFsButton(), say: '화면이 좁게 느껴지면 내 얼굴 옆 이 버튼을 눌러 보라냥. 주소창이 사라지고 화면을 넓게 쓸 수 있다냥! 설정에서 켜 두면 다음에도 그렇게 열린다냥.' },
     { view: 'home', sel: '.shortcuts [data-action="check-in"]', do: true, skipIf: u => attendedToday(u), say: '매일 출석 도장부터 찍자냥. 반짝이는 출석 칸을 눌러 보라냥!' },
     { view: 'home', sel: '.shortcuts', say: '출석·퀘스트는 매일 새로 생긴다냥. 🔒 칸은 레벨이 오르면 열리는 기능이다냥. 열릴 때마다 내가 알려 주겠다냥!' },
     { sel: '#tabbar [data-nav="exercise"]', do: true, say: '이제 운동하러 가 보자냥. 아래 \'운동\' 탭을 눌러 보라냥!' },
@@ -160,6 +161,10 @@ function freePullCard(u) {
 
 /* ---------------------------------------------------------
    G4. 안내 엔진: 화면을 어둡게 덮고 짚은 곳만 밝혀요. '해보기' 단계는 짚은 곳만 누를 수 있어요.
+   - 첫 안내(must)는 끝까지 함께해요: 하단 탭까지 막아요.
+   - 기능 안내는 길을 막지 않아요 (2026-12-12 UI 개선 1단계): 하단 탭은 언제나 누를 수 있고,
+     다른 화면으로 가면 안내를 잠깐 멈췄다가 그 화면에 돌아오면 멈춘 곳부터 이어서 보여줘요.
+   - 저절로 뜨는 기능 안내는 앱을 한 번 열 때 하나만이에요. 나머지는 다음에 열 때 보여줘요.
    --------------------------------------------------------- */
 const tour = { id: null, i: -1, replay: false, tries: 0, busy: false }; // app.js 가 tour.i 를 봐요
 const curGuide = () => (tour.id ? guideById(tour.id) : null);
@@ -167,7 +172,11 @@ const curStep = () => { const g = curGuide(); return g ? g.steps[tour.i] : null;
 function guideStart(id, replay = false) {
   const g = guideById(id);
   if (!g) return;
-  tour.id = id; tour.i = 0; tour.replay = replay; tour.tries = 0;
+  const pause = state.guidePause;
+  state.guidePause = null;
+  // 멈췄던 안내면 그 단계부터. 단, 그 단계가 이 안내의 첫 화면에 있을 때만 (아니면 처음부터)
+  const from = !replay && pause && pause.id === id && g.steps[pause.i] && g.steps[pause.i].view === g.view ? pause.i : 0;
+  tour.id = id; tour.i = from; tour.replay = replay; tour.tries = 0;
   closeModal();
   enterStep();
   if (state.view !== g.view) go(g.view); else render();
@@ -195,6 +204,16 @@ function clearTourRoot() {
   if (root) root.remove();
   const app = document.getElementById('app');
   if (app) app.inert = false;
+  const view = document.getElementById('view');
+  if (view) view.inert = false;
+  document.body.classList.remove('tour-free');
+}
+/** 기능 안내 도중 다른 화면으로 가면: 건너뛴 것으로 치지 않고 멈춰 둬요. 그 화면에 돌아오면 이어서 (guideAuto) */
+function pauseGuide() {
+  if (!tour.id) return;
+  state.guidePause = { id: tour.id, i: tour.i };
+  tour.id = null; tour.i = -1; tour.busy = false;
+  clearTourRoot();
 }
 function endGuide(done) {
   const g = curGuide(), u = me();
@@ -231,6 +250,7 @@ function drawTour() {
   if (!g || !s || !u) return clearTourRoot();
   if (modalOpen()) { clearTourRoot(); return; } // 창이 닫히면 다시 그려요 (아래 MutationObserver)
   if (s.view && state.view !== s.view) {
+    if (!g.must) { pauseGuide(); return; } // 사용자가 다른 화면으로 갔어요
     if (!s.do) { go(s.view); return; }
   }
   const el = s.sel ? findTarget(s.sel) : null;
@@ -243,22 +263,29 @@ function drawTour() {
   const hole = r ? { x: r.left - pad, y: r.top - pad, w: r.width + pad * 2, h: r.height + pad * 2 } : null;
   let root = document.getElementById('tour-root');
   if (!root) { root = document.createElement('div'); root.id = 'tour-root'; document.body.appendChild(root); }
-  document.getElementById('app').inert = !s.do; // 말하기 단계는 뒤 화면을 막고, 해보기 단계는 짚은 곳만 열어요
+  // 말하기 단계는 뒤 화면을 막고, 해보기 단계는 짚은 곳만 열어요. 기능 안내(free)는 하단 탭을 막지 않아요
+  const free = !g.must;
+  document.getElementById('app').inert = !s.do && !free;
+  document.getElementById('view').inert = !s.do && free;
+  document.body.classList.toggle('tour-free', free); // 하단 탭을 어두운 막 위로 올려요 (style.css)
   const skippable = !g.must || tour.replay;
   const total = g.steps.length;
-  const H = window.innerHeight, W = window.innerWidth;
+  const tb = document.getElementById('tabbar');
+  const tbH = free && tb && !tb.hidden ? tb.getBoundingClientRect().height : 0;
+  const H = window.innerHeight - tbH, W = window.innerWidth;
   const below = !hole || hole.y + hole.h + 210 < H;
   const tipTop = !hole ? Math.max(12, H / 2 - 120) : below ? hole.y + hole.h + 12 : Math.max(12, hole.y - 12);
-  const blocks = !hole ? '<div class="tour-block dim"></div>'
+  const full = tbH ? ` style="bottom:${tbH}px"` : '';
+  const blocks = !hole ? `<div class="tour-block dim"${full}></div>`
     : s.do ? [ // 구멍 둘레 네 조각만 막아서 짚은 곳은 직접 누를 수 있어요
       `left:0;top:0;width:${W}px;height:${Math.max(0, hole.y)}px`,
       `left:0;top:${hole.y + hole.h}px;width:${W}px;height:${Math.max(0, H - hole.y - hole.h)}px`,
       `left:0;top:${hole.y}px;width:${Math.max(0, hole.x)}px;height:${hole.h}px`,
       `left:${hole.x + hole.w}px;top:${hole.y}px;width:${Math.max(0, W - hole.x - hole.w)}px;height:${hole.h}px`,
-    ].map(st => `<div class="tour-block part" style="${st}"></div>`).join('') : '<div class="tour-block"></div>';
+    ].map(st => `<div class="tour-block part" style="${st}"></div>`).join('') : `<div class="tour-block"${full}></div>`;
   root.innerHTML = `${blocks}
     ${hole ? `<div class="tour-hole${s.do ? ' do' : ''}" style="left:${hole.x}px;top:${hole.y}px;width:${hole.w}px;height:${hole.h}px"></div>` : ''}
-    <div class="tour-tip${below ? '' : ' above'}" role="dialog" aria-modal="${!s.do}" aria-labelledby="tour-title" style="top:${tipTop}px">
+    <div class="tour-tip${below ? '' : ' above'}" role="dialog" aria-modal="${!s.do && !free}" aria-labelledby="tour-title" style="top:${tipTop}px">
       <div class="tour-who"><span class="tour-ava" aria-hidden="true">${catSVG(2, { crop: true, skin: equippedSkin(u) })}</span>
         <div><b id="tour-title">헬냥이</b><span class="tour-step num">${g.emoji} ${g.name} · ${tour.i + 1} / ${total}</span></div></div>
       <p>${s.say}</p>
@@ -277,7 +304,11 @@ document.addEventListener('click', e => {
     if (b.dataset.tour === 'skip') return endGuide(false);
     if (b.dataset.tour === 'next') return nextStep();
   }
-  const s = curStep();
+  const s = curStep(), g = curGuide();
+  if (s && g && !g.must && e.target.closest && e.target.closest('#tabbar')) {
+    const t = s.do && s.sel ? findTarget(s.sel) : null;
+    if (!(t && t.contains(e.target))) { pauseGuide(); return; } // 다른 탭으로 가요: 안내는 멈춰 둬요
+  }
   if (!s || !s.do || !s.sel || tour.busy) return;
   const el = findTarget(s.sel);
   if (el && el.contains(e.target)) {
@@ -290,7 +321,7 @@ document.addEventListener('keydown', e => {
   if (!s) return;
   const g = curGuide();
   if (e.key === 'Escape' && (!g.must || tour.replay)) { e.stopPropagation(); endGuide(false); }
-  if (e.key === 'Tab' && !s.do) { // 말하기 단계: 안내 상자 안에서만 돌아요
+  if (e.key === 'Tab' && !s.do && g.must) { // 첫 안내 말하기 단계: 안내 상자 안에서만 돌아요
     const bs = [...document.querySelectorAll('#tour-root button')];
     if (!bs.length) return;
     const i = bs.indexOf(document.activeElement);
@@ -314,8 +345,14 @@ function guideAfterRender(u) {
 function guideAuto(u) {
   if (!u || !u.guide || tour.i >= 0 || modalOpen() || u.active || state.levelUps.length) return;
   if (!u.tourDone) { if (state.view === 'home') setTimeout(() => { if (tour.i < 0 && !modalOpen()) guideStart('first'); }, 400); return; } // 첫 안내는 꼭 끝까지
-  const g = GUIDES.find(x => !x.must && x.view === state.view && guideOpen(u, x) && !guideSeen(u, x.id));
-  if (g) setTimeout(() => { if (tour.i < 0 && !modalOpen() && state.view === g.view) guideStart(g.id); }, 450);
+  // 저절로 뜨는 기능 안내는 접속마다 하나만 (멈춘 안내는 그 하나로 쳐서 이어서 보여줘요)
+  const g = GUIDES.find(x => !x.must && x.view === state.view && guideOpen(u, x) && !guideSeen(u, x.id)
+    && (!state.guideShown || state.guideShown === x.id));
+  if (g) setTimeout(() => {
+    if (tour.i >= 0 || modalOpen() || state.view !== g.view) return;
+    state.guideShown = g.id;
+    guideStart(g.id);
+  }, 450);
 }
 
 /* ---------------------------------------------------------

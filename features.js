@@ -642,7 +642,10 @@ function runLoader() {
    --------------------------------------------------------- */
 function appBar(u) {
   return `<div class="appbar">
-    <button class="me-btn" data-nav="me" aria-label="내 정보">${catAvatar(progressOf(u).stage)}</button>
+    <div class="appbar-left">
+      <button class="me-btn" data-nav="me" aria-label="내 정보">${catAvatar(progressOf(u).stage)}</button>
+      ${fsButton()}
+    </div>
     ${wallet(u)}
   </div>`;
 }
@@ -660,7 +663,8 @@ function progressBar(cur, goal, label) {
   const pct = goal ? clamp((cur / goal) * 100, 0, 100) : 0;
   return `<div class="mini-bar" role="progressbar" aria-label="${esc(label || '진행도')}" aria-valuemin="0" aria-valuemax="${goal}" aria-valuenow="${cur}"><i style="width:${pct}%"></i></div>`;
 }
-const protoNote = text => `<p class="proto-note">🧪 ${text}</p>`;
+/** 프로토타입 안내 한 줄. dev=true 인 개발 메모(임시값·코드 위치)는 설정 › 테스트 도구에서 켰을 때만 보여요 */
+const protoNote = (text, dev = false) => (dev && !db.devNotes ? '' : `<p class="proto-note${dev ? ' dev' : ''}">🧪 ${text}</p>`);
 
 /* 냥이 방 (9번 방꾸미기 + 1번 배경 + 25번 손님 + 28번 시즌 치장템 + 22번 산책) */
 function roomHTML(u, p, pop) {
@@ -980,7 +984,7 @@ function gachaHTML(u) {
     <div class="pull-row">${pullBtns('standard', S)}</div>
     ${ratesTable('standard')}
   </section>
-  ${protoNote('가챠 확률·상시 뽑기 가격·중복 환급량은 아직 정하지 않아 임시값이에요 (catalog.js).')}`;
+  ${protoNote('가챠 확률·상시 뽑기 가격·중복 환급량은 아직 정하지 않아 임시값이에요 (catalog.js).', true)}`;
 }
 function decoHTML(u) {
   const cur = equippedSkin(u);
@@ -1131,6 +1135,7 @@ function viewSettings(u) {
     <div class="seg seg-3" role="radiogroup" aria-label="화면 밝기">${[['system', '시스템 따라'], ['light', '밝게'], ['dark', '어둡게']].map(([id, label]) =>
       `<button type="button" role="radio" aria-checked="${(db.theme || 'system') === id}" class="${(db.theme || 'system') === id ? 'on' : ''}" data-action="set-theme" data-val="${id}">${label}</button>`).join('')}</div>
     <p class="small muted" style="margin:-8px 0 0">이 브라우저의 모든 계정에 적용돼요.</p>
+    ${fullscreenRow()}
   </section>
   <section class="card">
     <div class="card-head"><h3>몸 정보 보여주기</h3></div>
@@ -1158,6 +1163,7 @@ function viewSettings(u) {
       <button class="btn btn-ghost btn-sm" data-action="dev-walk"${u.walk && !walkDone(u) ? '' : ' disabled'}>산책 바로 끝내기</button>
       <button class="btn btn-ghost btn-sm" data-action="dev-workout">운동 30분 기록</button>
     </div>
+    <label class="switch-row" style="margin-top:14px"><span><b>개발 메모 보기</b><span class="small muted">임시값·코드 위치처럼 만드는 사람에게만 필요한 메모(🧪)를 화면에 보여줘요</span></span><input type="checkbox" class="switch" data-change="dev-notes"${db.devNotes ? ' checked' : ''}></label>
   </section>`;
 }
 
@@ -1498,6 +1504,7 @@ const featureFilters = {
 };
 /* 값이 바뀌면 반응하는 칸 (슬라이더, 스위치, 파일) */
 const featureChanges = {
+  'dev-notes': el => { db.devNotes = el.checked; saveDB(); render(); },
   sfx: el => { const u = me(); u.settings.sfx = Number(el.value); saveDB(); render(); Sound.play('tick'); },
   bgm: el => { const u = me(); u.settings.bgm = Number(el.value); saveDB(); render(); Sound.syncBgm(); },
   notify: async el => {
@@ -1889,7 +1896,8 @@ function oddsHTML() {
     </section>`;
   };
   return `${section('limited')}${section('standard')}
-  ${protoNote('확률은 뽑기 1회 기준이고, 소수점 넷째 자리에서 반올림했어요. 실제 출시 전에는 서버에서 뽑기를 처리하고 같은 표를 공개해요.')}`;
+  ${protoNote('확률은 뽑기 1회 기준이고, 소수점 넷째 자리에서 반올림했어요.')}
+  ${protoNote('실제 출시 전에는 서버에서 뽑기를 처리하고 같은 표를 공개해요.', true)}`;
 }
 Object.assign(featureActions, {
   'gacha-filter': el => { state.gachaLogFilter = el.dataset.f; state.gachaLogMore = false; render(); },
@@ -2023,7 +2031,8 @@ function viewLeague(u) {
     <ul class="list lg-hist">${u.league.history.slice(0, 6).map(h => `<li><span class="li-main"><span class="li-title">${fmtMD(h.week)} 주</span>
       <span class="li-sub">${h.items.map(x => `${LEAGUE_KINDS[x.kind].name} ${LEAGUE_TIERS[x.tier].emoji} ${x.rank}위${x.move > 0 ? ' ↑' : x.move < 0 ? ' ↓' : ''}`).join(' · ')}</span></span></li>`).join('')}</ul>
   </section>` : ''}
-  ${protoNote('지금은 봇과 겨루는 연습 리그예요. 친구·그룹과 겨루는 진짜 리그는 서버가 생기면 붙여요. 티어·보상은 임시값이에요.')}`;
+  ${protoNote('지금은 봇과 겨루는 연습 리그예요.')}
+  ${protoNote('친구·그룹과 겨루는 진짜 리그는 서버가 생기면 붙여요. 티어·보상은 임시값이에요.', true)}`;
 }
 featureForms['league-goal'] = f => {
   const u = me(), g = Math.round(Number(f.elements.g.value));
@@ -2053,6 +2062,94 @@ featureActions['set-theme'] = el => {
   saveDB(); applyTheme(); render();
   toast({ system: '기기 설정에 맞춰 화면 밝기가 바뀌어요', light: '밝은 화면으로 바꿨어요', dark: '어두운 화면으로 바꿨어요' }[db.theme]);
 };
+
+/* ---------------------------------------------------------
+   F31b. 전체화면 모드: db.fullscreen (기기 설정이라 브라우저 전체에 적용, 2026-12-12)
+   - 휴대폰 브라우저의 주소창·상태바를 숨겨 화면을 넓게 써요 (Fullscreen API).
+   - 브라우저 규칙상 화면을 눌러야만 켤 수 있어요. 켜 둔 채 앱을 다시 열면 첫 터치 때 다시 켜요.
+   - 쓰는 도중 뒤로 가기 등으로 빠져나가면, 그 접속 동안은 다시 켜지 않아요(사용자와 싸우지 않게).
+   - 아이폰 Safari처럼 지원하지 않는 브라우저에서는 홈 화면에 추가하는 방법을 안내해요.
+   - 홈 화면에 설치한 앱(standalone/fullscreen)으로 열었으면 이미 주소창이 없어서 상단 버튼을 숨겨요.
+   --------------------------------------------------------- */
+const fsEl = () => document.fullscreenElement || document.webkitFullscreenElement || null;
+function fsSupported() {
+  const d = document.documentElement;
+  return !!(d.requestFullscreen || d.webkitRequestFullscreen) && !!(document.fullscreenEnabled || document.webkitFullscreenEnabled);
+}
+/** 설치한 앱으로 열려 있어 주소창이 없는지 (전체화면 API로 켠 것과 구분해요) */
+const inAppWindow = () => isStandalone() || (window.matchMedia('(display-mode: fullscreen)').matches && !fsEl());
+/** 상단 바에 전체화면 버튼을 보여 줄지 */
+const showFsButton = () => fsSupported() && !inAppWindow();
+function enterFullscreen() {
+  const d = document.documentElement;
+  const req = d.requestFullscreen || d.webkitRequestFullscreen;
+  if (!req) return Promise.reject(new Error('unsupported'));
+  try {
+    const p = req.call(d, { navigationUI: 'hide' });
+    // 앱 안 미리보기 창처럼 대답 없이 멈추는 브라우저가 있어서, 2초 안에 안 켜지면 실패로 봐요
+    const wait = new Promise((ok, no) => setTimeout(() => (fsEl() ? ok() : no(new Error('timeout'))), 2000));
+    return Promise.race([p && p.then ? p : wait, wait]).then(() => {
+      // 안드로이드는 전체화면일 때만 세로 고정이 돼요. 안 되면 그냥 둬요
+      if (screen.orientation && screen.orientation.lock) screen.orientation.lock('portrait').catch(() => {});
+    });
+  } catch (e) { return Promise.reject(e); }
+}
+function exitFullscreen() {
+  const ex = document.exitFullscreen || document.webkitExitFullscreen;
+  if (!ex || !fsEl()) return;
+  try { const p = ex.call(document); if (p && p.catch) p.catch(() => {}); } catch (e) { /* 무시 */ }
+}
+const FS_ICON = {
+  on: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>',
+  off: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg>',
+};
+function fsButton() {
+  if (!showFsButton()) return '';
+  const on = !!fsEl();
+  return `<button class="fs-btn" data-action="toggle-fullscreen" aria-pressed="${on}" aria-label="${on ? '전체화면 끄기' : '전체화면으로 보기'}">${on ? FS_ICON.off : FS_ICON.on}</button>`;
+}
+/** 설정 › 화면 카드 안의 전체화면 줄 */
+function fullscreenRow() {
+  let body;
+  if (inAppWindow()) body = '<p class="small pass-status" style="margin:0">설치한 앱으로 열어서 이미 주소창 없이 넓게 보고 있어요 ✓</p>';
+  else if (fsSupported()) body = `<label class="switch-row"><span><b>전체화면으로 보기</b><span class="small muted">주소창과 상태바를 숨겨 화면을 넓게 써요. 켜 두면 다음에 앱을 열 때 첫 터치에 다시 전체화면이 돼요. 내 얼굴 옆 버튼이나 뒤로 가기로도 끌 수 있어요</span></span><input type="checkbox" class="switch" data-change="fullscreen"${db.fullscreen ? ' checked' : ''}></label>`;
+  else body = '<p class="small muted" style="margin:0"><b>전체화면</b> · 이 브라우저는 전체화면을 지원하지 않아요. 아이폰은 Safari 아래쪽 <b>공유 버튼</b> → <b>홈 화면에 추가</b>로 설치해서 열면 주소창 없이 넓게 볼 수 있어요.</p>';
+  return `<div class="fs-row">${body}</div>`;
+}
+function setFullscreen(on) {
+  if (!on) { db.fullscreen = false; saveDB(); exitFullscreen(); return; }
+  if (!fsSupported()) { toast('이 브라우저는 전체화면을 지원하지 않아요. 홈 화면에 추가해서 열어 보세요'); return; }
+  enterFullscreen().then(() => {
+    db.fullscreen = true; saveDB();
+    toast('전체화면으로 바꿨어요. 끄려면 내 얼굴 옆 버튼이나 뒤로 가기를 눌러요');
+  }).catch(() => { toast('지금은 전체화면을 켤 수 없어요'); syncFullscreenUI(); });
+}
+featureActions['toggle-fullscreen'] = () => setFullscreen(!fsEl());
+featureChanges.fullscreen = el => setFullscreen(el.checked);
+/** 화면 전체를 다시 그리지 않고 버튼·스위치 모양만 맞춰요 */
+function syncFullscreenUI() {
+  const on = !!fsEl();
+  document.documentElement.classList.toggle('is-fullscreen', on);
+  document.querySelectorAll('[data-action="toggle-fullscreen"]').forEach(b => {
+    b.setAttribute('aria-pressed', on);
+    b.setAttribute('aria-label', on ? '전체화면 끄기' : '전체화면으로 보기');
+    b.innerHTML = on ? FS_ICON.off : FS_ICON.on;
+  });
+  const sw = document.querySelector('[data-change="fullscreen"]');
+  if (sw) sw.checked = !!db.fullscreen;
+}
+['fullscreenchange', 'webkitfullscreenchange'].forEach(ev => document.addEventListener(ev, syncFullscreenUI));
+/** 켜 둔 채 앱을 다시 열면, 첫 터치 때 전체화면을 다시 켜요 (접속마다 한 번만) */
+function armFullscreenRestore() {
+  if (!db.fullscreen || !fsSupported() || fsEl() || inAppWindow()) return;
+  const once = e => {
+    document.removeEventListener('click', once, true);
+    const own = e.target.closest && e.target.closest('[data-action="toggle-fullscreen"], [data-change="fullscreen"], label');
+    if (own && (own.tagName !== 'LABEL' || own.querySelector('[data-change="fullscreen"]'))) return; // 전체화면 버튼·스위치는 직접 처리해요
+    if (db.fullscreen && !fsEl()) enterFullscreen().catch(() => {});
+  };
+  document.addEventListener('click', once, true);
+}
 
 /* ---------------------------------------------------------
    F32. 친구 (#friends, #visit): 33~44번을 봇 친구로 미리 보기
@@ -2343,7 +2440,8 @@ function viewFriends(u) {
   return `${subHead('친구', '같이 운동하면 헬냥이도 신나요')}
   ${segTabs('friendTab', [['list', `친구 ${F.list.length}`], ['together', '함께 하기'], ['rival', rivalOpen ? `기록 경쟁${due ? ` ${due}` : ''}` : '🔒 기록 경쟁'], ['add', '찾기·초대']], tab)}
   ${body}
-  ${protoNote('지금은 봇 친구와 함께하는 미리 보기예요. 진짜 친구는 서버가 생기면 맺을 수 있어요. 횟수·보상 숫자는 임시값이에요.')}`;
+  ${protoNote('지금은 봇 친구와 함께하는 미리 보기예요.')}
+  ${protoNote('진짜 친구는 서버가 생기면 맺을 수 있어요. 횟수·보상 숫자는 임시값이에요.', true)}`;
 }
 function friendsListHTML(u) {
   const F = u.friends, bots = friendBots(u);

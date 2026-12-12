@@ -654,7 +654,11 @@ function viewExercise(u) {
         <span class="ex-icon tone-${ex.id}${asset(ASSETS.exercise[ex.id]) ? ' has-art' : ''}">${exArt(ex)}</span>
         <span class="ex-name">${ex.name}</span>
         <span class="ex-kcal">시간당 ${ex.kcalPerHour}kcal</span>
-        <span class="ex-coin">10분 ≈ ${Math.floor(ex.kcalPerHour / 6)}코인 · 경험치 ${EXP_PER_MIN * 10}</span>
+        <span class="ex-reward" aria-label="10분에 코인 약 ${Math.floor(ex.kcalPerHour / 6)}, 경험치 ${EXP_PER_MIN * 10}">
+          <span class="ex-min">10분</span>
+          <span class="ex-chip coin">${curIcon('coins')}<span class="num">${Math.floor(ex.kcalPerHour / 6)}</span></span>
+          <span class="ex-chip xp"><span aria-hidden="true">⭐</span><span class="num">${EXP_PER_MIN * 10}</span></span>
+        </span>
       </button>`).join('')}
   </div>
   <section class="card">
@@ -978,13 +982,28 @@ function confirmModal({ art = '', title, text, ok = '확인', okClass = 'btn-pri
       <button class="btn ${okClass}" data-action="modal-ok">${ok}</button>
     </div>`);
 }
+/* 알림은 한 번에 하나씩, 하단 탭 바로 위에 띄워요. 여러 개가 몰리면 차례로 보여주고, 기다리는 게 있으면 조금 빨리 넘겨요.
+   방금 보여준(또는 기다리는) 알림과 같은 말은 다시 넣지 않아요. */
+const toastQ = { list: [], cur: null, timer: null };
 function toast(msg) {
+  if (!msg) return;
+  if (toastQ.cur === msg || toastQ.list.includes(msg)) return;
+  toastQ.list.push(msg);
+  if (!toastQ.timer) nextToast();
+}
+function nextToast() {
   const root = document.getElementById('toast-root');
+  const old = root.querySelector('.toast:not(.out)');
+  if (old) { old.classList.add('out'); setTimeout(() => old.remove(), 250); }
+  const msg = toastQ.list.shift();
+  toastQ.cur = msg || null;
+  if (!msg) { toastQ.timer = null; return; }
   const t = document.createElement('div');
   t.className = 'toast';
   t.textContent = msg;
   root.appendChild(t);
-  setTimeout(() => t.remove(), 2800);
+  const ms = toastQ.list.length ? 1800 : 2600;
+  toastQ.timer = setTimeout(nextToast, ms);
 }
 function confetti(n = 36) {
   if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
@@ -1387,6 +1406,7 @@ if (db.session === DEMO_ID && db.users[DEMO_ID] && db.users[DEMO_ID].demoV !== D
 }
 
 applyTheme(); // 다크 모드 (features.js F31)
+armFullscreenRestore(); // 전체화면 모드를 켜 뒀으면 첫 터치 때 다시 켜요 (features.js F31b)
 runLoader();
 probeAssets();
 route();

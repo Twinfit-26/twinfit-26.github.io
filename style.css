@@ -14,7 +14,7 @@
   /* 글자 */
   --ink: #3A2A22;
   --ink-2: #7A665A;
-  --ink-3: #A8968A;
+  --ink-3: #806D60; /* 흰 바탕·앱 바탕 모두 대비 4.5:1 이상 (예전 #A8968A 는 2.8:1) */
 
   /* 포인트 색 */
   --primary: #E2652C;
@@ -76,7 +76,8 @@ button { cursor: pointer; }
   box-shadow: 0 0 0 1px rgba(91, 58, 41, .05), 0 20px 60px rgba(91, 58, 41, .12);
 }
 #view {
-  padding: 20px 18px calc(var(--tabbar-h) + 28px);
+  /* 전체화면·설치한 앱에서는 노치·상태바 자리(safe-area)만큼 위를 비워요 */
+  padding: calc(20px + env(safe-area-inset-top)) 18px calc(var(--tabbar-h) + 28px);
   outline: none;
   animation: view-in .28s ease-out;
 }
@@ -313,7 +314,15 @@ h3 { font-size: 19px; }
 .ex-card .ex-icon.has-art img { display: block; }
 .ex-card .ex-name { font-family: var(--font-display); font-size: 19px; }
 .ex-card .ex-kcal { font-size: 13px; color: var(--ink-2); }
-.ex-card .ex-coin { margin-top: 8px; font-size: 12px; font-weight: 700; color: var(--coin-ink); background: var(--coin-soft); align-self: flex-start; padding: 3px 9px; border-radius: 999px; }
+/* 10분 보상: 아이콘+숫자만 한 줄로. 아주 좁은 화면에서도 잘리지 않고 다음 줄로 내려가요 */
+.ex-card .ex-reward { margin-top: 8px; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; font-size: 13px; font-weight: 800; }
+.ex-card .ex-min { color: var(--ink-2); font-size: 12px; font-weight: 600; }
+.ex-card .ex-chip { display: inline-flex; align-items: center; gap: 2px; white-space: nowrap; }
+.ex-card .ex-chip.coin { color: var(--coin-ink); }
+.ex-card .ex-chip.coin .cur-icon { width: 17px; height: 17px; font-size: 9px; }
+.ex-card .ex-chip.xp { color: var(--xp, #7B61D9); }
+.ex-card .ex-chip.xp > span:first-child { font-size: 13px; }
+[data-theme="dark"] .ex-card .ex-chip.xp { color: #B6A4F5; }
 .tone-walk { background: #E4F4FF; }
 .tone-pilates { background: #F3E8FF; }
 .tone-hike { background: #E2F5E4; }
@@ -471,14 +480,22 @@ h3 { font-size: 19px; }
 @keyframes sheet-up { from { transform: translateY(40px); opacity: 0; } }
 
 /* ---------- 토스트 ---------- */
-#toast-root { position: fixed; left: 50%; top: 16px; transform: translateX(-50%); z-index: 60; display: grid; gap: 8px; width: min(92vw, 420px); pointer-events: none; }
+/* 하단 탭 바로 위에 하나씩 (app.js toast). 아래에서 올라오는 창이 열려 있으면 그 창을 가리지 않게 위로 옮겨요 */
+#toast-root {
+  position: fixed; left: 50%; transform: translateX(-50%); z-index: 60;
+  bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 12px);
+  display: grid; width: min(92vw, 420px); pointer-events: none;
+}
+#toast-root .toast { grid-area: 1 / 1; } /* 사라지는 알림과 새 알림이 같은 자리에 겹쳐요 */
+body:has(#modal-root .modal-backdrop) #toast-root { bottom: auto; top: calc(16px + env(safe-area-inset-top)); }
 .toast {
   background: var(--ink); color: #fff; padding: 12px 16px; border-radius: 14px;
-  font-weight: 600; font-size: 14px; box-shadow: 0 10px 30px rgba(58, 42, 34, .3);
-  animation: toast-in .3s ease, toast-out .3s ease 2.4s forwards;
+  font-weight: 600; font-size: 14px; line-height: 1.45; box-shadow: 0 10px 30px rgba(58, 42, 34, .3);
+  animation: toast-in .3s ease;
 }
-@keyframes toast-in { from { transform: translateY(-12px); opacity: 0; } }
-@keyframes toast-out { to { transform: translateY(-12px); opacity: 0; } }
+.toast.out { animation: toast-out .25s ease forwards; }
+@keyframes toast-in { from { transform: translateY(12px); opacity: 0; } }
+@keyframes toast-out { to { transform: translateY(8px); opacity: 0; } }
 
 /* ---------- 축하 종이가루 ---------- */
 .confetti { position: fixed; inset: 0; pointer-events: none; z-index: 70; overflow: hidden; }
@@ -503,6 +520,18 @@ textarea { font: inherit; color: inherit; }
 .appbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: -4px 0 12px; }
 .me-btn { width: 42px; height: 42px; border-radius: 50%; border: 0; padding: 0; background: var(--primary-soft); overflow: hidden; flex: none; box-shadow: var(--shadow); }
 .me-btn svg, .me-btn img { width: 100%; height: 100%; display: block; }
+.appbar-left { display: flex; align-items: center; gap: 8px; flex: none; }
+/* 전체화면 버튼 (features.js F31b) */
+.fs-btn {
+  width: 36px; height: 36px; flex: none; border-radius: 12px; padding: 0;
+  display: grid; place-items: center;
+  border: 1px solid var(--line); background: var(--surface); color: var(--ink-2);
+  box-shadow: var(--shadow); -webkit-tap-highlight-color: transparent;
+}
+.fs-btn svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.fs-btn[aria-pressed="true"] { color: var(--primary); border-color: var(--primary-soft); background: var(--primary-soft); }
+.fs-btn:active { transform: scale(.94); }
+.fs-row { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
 .me-btn .avatar-img { object-fit: cover; object-position: 50% 0; transform: scale(1.5); transform-origin: 46% 14%; }
 .wallet { display: flex; gap: 6px; border: 0; background: none; padding: 0; }
 .wallet.bump { animation: bump .5s ease; }
@@ -954,7 +983,7 @@ img.full-belly { transform: scaleX(1.12); transform-origin: 50% 100%; animation:
 [data-theme="dark"] {
   color-scheme: dark;
   --bg: #1F1916; --surface: #2B231F; --surface-2: #342B26; --line: #463A32;
-  --ink: #F4EAE2; --ink-2: #C9B8AC; --ink-3: #928175;
+  --ink: #F4EAE2; --ink-2: #C9B8AC; --ink-3: #A08F83;
   --primary: #F27C44; --primary-strong: #FF915E; --primary-soft: #4B2B1D;
   --mint: #55CBA8; --mint-soft: #1C3A31;
   --coin: #F2B53A; --coin-soft: #45371A; --coin-ink: #F6D47E;
@@ -1371,6 +1400,8 @@ li .rv-acts { margin-top: 0; flex: none; }
 .tour-block.part { position: absolute; inset: auto; }
 .tour-block.dim { background: rgba(40, 26, 20, .58); }
 .tour-hole.do { animation: tour-pulse 1.3s ease-in-out infinite; }
+/* 기능 안내 중에도 하단 탭은 밝게 두고 누를 수 있어요 (guide.js) */
+body.tour-free #tabbar { z-index: 46; }
 @keyframes tour-pulse { 0%, 100% { outline-color: rgba(255, 255, 255, .85); } 50% { outline-color: #FFC46B; outline-width: 5px; } }
 .tour-who { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
 .tour-who b { display: block; font-size: 15px; }
@@ -1394,3 +1425,8 @@ li .rv-acts { margin-top: 0; flex: none; }
 .room-book { position: absolute; left: 30%; bottom: 53%; font-size: clamp(14px, 4.4vw, 21px); z-index: 1; filter: drop-shadow(0 2px 2px rgba(91, 58, 41, .25)); }
 [data-theme="dark"] .free-pull-card { background: linear-gradient(135deg, #3A2E26, #3A2832); }
 [data-theme="dark"] .guide-titles .gt.got { background: #4A3828; }
+
+/* 휴대폰 폭 바탕 (다크 모드 규칙보다 뒤에 둬야 해요). 휴대폰 폭에선 앱이 화면을 꽉 채우니, 끝까지 당겼을 때(오버스크롤) 장식 원이 비치지 않게 바탕을 앱과 같게 해요 */
+@media (max-width: 460px) {
+  body, [data-theme="dark"] body { background-image: none; background-color: var(--bg); }
+}
