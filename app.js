@@ -654,7 +654,7 @@ function updateLive() {
    - 앱 안(isNativeApp)에서는 칸을 숨겨요. 아이폰에서는 버튼 대신 홈 화면 추가 안내를 보여요. */
 const ANDROID_APK = {
   url: 'https://github.com/Twinfit-26/twinfit-26.github.io/releases/latest/download/twinfit-android.apk',
-  version: '0.1.0-beta.1',
+  version: '0.1.0-beta.2',
   size: '5.6 MB',
 };
 function androidAppCard() {
