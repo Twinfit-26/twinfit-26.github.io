@@ -145,12 +145,39 @@ function seedDemoExtra(u) {
 /* ---------------------------------------------------------
    F3. 재화
    --------------------------------------------------------- */
-function curIcon(k) { return `<span class="cur-icon cur-${k}" aria-hidden="true">${CURRENCY[k].icon}</span>`; }
+/* 코인 그림: 발바닥 무늬 동전 (UI 개선 2단계 Q5, 2026-12-12). 글자 '냥' 대신 써요. 나중에 이미지로 바꿀 수 있어요 */
+const PAW_SVG = '<svg class="paw" viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="6.6" cy="9.6" rx="2.1" ry="2.7" transform="rotate(-18 6.6 9.6)"/><ellipse cx="10.4" cy="6.4" rx="2.1" ry="2.7"/><ellipse cx="14.6" cy="6.4" rx="2.1" ry="2.7"/><ellipse cx="18.2" cy="9.6" rx="2.1" ry="2.7" transform="rotate(18 18.2 9.6)"/><path d="M12.4 11.6c-3.1 0-5.6 3.3-5.6 5.5 0 1.6 1.3 2.4 2.7 2.4 1.3 0 1.9-.7 2.9-.7s1.6.7 2.9.7c1.4 0 2.7-.8 2.7-2.4 0-2.2-2.5-5.5-5.6-5.5z"/></svg>';
+function curIcon(k) { return `<span class="cur-icon cur-${k}" aria-hidden="true">${k === 'coins' ? PAW_SVG : CURRENCY[k].icon}</span>`; }
 function priceTag(k, n) { return `<span class="price-tag">${curIcon(k)}<span class="num">${fmtInt(n)}</span></span>`; }
+/* 상단 재화 칩: 하나씩 누르면 그 재화가 무엇인지, 어디서 얻고 어디에 쓰는지 알려줘요 (UI 개선 7-4, 2026-12-12) */
+/** 처음 7일 동안(또는 Lv 3까지)은 재화 칩 아래에 이름을 같이 보여줘요 (UI 개선 7-4) */
+const walletNamed = u => now() - (u.createdAt || 0) < 7 * DAY_MS || levelInfo(u.exp || 0).level <= 3;
 function wallet(u) {
-  const label = `보유 재화: 코인 ${fmtInt(u.coins)}, 구름담요 ${fmtInt(u.blankets)}, 꿈조각 ${fmtInt(u.shards)}. 상점으로 가기`;
-  return `<button class="wallet" data-nav="shop" aria-label="${label}">${['coins', 'blankets', 'shards']
-    .map(k => `<span class="w-chip">${curIcon(k)}<span class="num">${fmtInt(u[k])}</span></span>`).join('')}</button>`;
+  const named = walletNamed(u);
+  return `<div class="wallet${named ? ' named' : ''}" role="group" aria-label="보유 재화">${['coins', 'blankets', 'shards']
+    .map(k => `<button type="button" class="w-chip" data-action="cur-info" data-k="${k}" aria-label="${CURRENCY[k].name} ${fmtInt(u[k])}${CURRENCY[k].unit === '코인' ? '' : CURRENCY[k].unit}, 설명 보기">${curIcon(k)}<span class="w-txt"><span class="num">${fmtInt(u[k])}</span>${named ? `<span class="w-name">${CURRENCY[k].name}</span>` : ''}</span></button>`).join('')}</div>`;
+}
+/** 재화 설명 창의 '가기' 버튼: 코인 → 냥냥 스토어, 구름담요 → 구름담요 상점, 꿈조각 → 교환소(잠겨 있으면 꿈 뽑기) */
+function curInfoGo(u, k) {
+  if (k === 'coins') return { key: 'shopTab', tab: 'coin', to: 'shop', label: '냥냥 스토어 가기' };
+  if (k === 'blankets') return { key: 'shopTab', tab: 'blanket', to: 'shop', label: '구름담요 상점 가기' };
+  return isOpen(u, 'exchange') ? { key: 'dreamTab', tab: 'exchange', to: 'dream', label: '교환소 가기' }
+    : { key: 'dreamTab', tab: 'gacha', to: 'dream', label: '꿈 뽑기 가기' };
+}
+function curInfoHTML(u, k) {
+  const c = CURRENCY[k], info = CURRENCY_INFO[k], go = curInfoGo(u, k);
+  const list = (title, items) => `<div class="ci-col"><b>${title}</b><ul>${items.map(x => `<li>${x}</li>`).join('')}</ul></div>`;
+  const locked = k === 'shards' && !isOpen(u, 'exchange') ? `<p class="small muted ci-lock">🔒 교환소는 ${lockText('exchange')}. 그때까지 꿈조각은 모아 둬요.</p>` : '';
+  return `<div class="modal-art ci-art">${curIcon(k)}</div>
+    <h3>${c.name}</h3>
+    <p class="ci-have">지금 <b class="num">${fmtInt(u[k])}</b>${c.unit === '코인' ? '코인' : c.unit} 있어요</p>
+    <p class="ci-desc">${info.desc}</p>
+    <div class="ci-grid">${list('얻는 곳', info.earn)}${list('쓰는 곳', info.spend)}</div>
+    ${locked}
+    <div class="modal-actions two">
+      <button class="btn btn-ghost" data-action="close-modal">닫기</button>
+      <button class="btn btn-primary" data-action="set-tab-nav" data-key="${go.key}" data-tab="${go.tab}" data-to="${go.to}">${go.label}</button>
+    </div>`;
 }
 function grant(u, r) {
   ['coins', 'blankets', 'shards', 'shields'].forEach(k => { if (r[k]) u[k] = (u[k] || 0) + r[k]; });
@@ -715,25 +742,63 @@ function noteGuest(u) {
   toast(`${g.emoji} 새 손님 '${g.name}'이(가) 놀러 왔어요! 도감에 등록했어요`);
 }
 
-/* 홈의 '오늘 할 일' */
+/* 홈의 '오늘 할 일' (UI 개선 2단계, 2026-12-12)
+   한 줄 = 오늘 할 일 하나. 빨간 점은 '지금 받을 보상'이 있을 때만 (출석 도장, 퀘스트 받기, 산책 선물) */
 function todayCard(u) {
   const qs = questRows(u);
-  const all = [...qs.daily, ...qs.weekly];
+  const daily = qs.daily;
   const claim = claimableCount(u);
-  const ws = walkState(u);
-  const walkSub = { ready: '보낼 수 있어요', out: `${fmtLeft(walkEnd(u) - now())} 남음`, back: '돌아왔어요!', rested: '내일 또 가요', locked: `운동 ${Math.floor(todayStats(u).exMin)}/${WALK_REQUIRE_MIN}분` }[ws];
-  const lockTile = (id, label) => (isOpen(u, id) ? '' : `<button class="sc-tile locked" data-action="locked" data-id="${id}"><span class="sc-emoji" aria-hidden="true">🔒</span><b>${label}</b><span>${lockText(id)}</span></button>`);
-  const tile = (attrs, emoji, label, sub, dot) => `<button class="sc-tile" ${attrs}>${dot ? '<i class="sc-dot" aria-label="받을 보상 있음"></i>' : ''}<span class="sc-emoji" aria-hidden="true">${emoji}</span><b>${label}</b><span>${sub}</span></button>`;
+  const ts = todayStats(u);
+  const exMin = Math.floor(ts.exMin);
+  const water = u.water[dayKey()] || 0;
+  const rows = [];
+  const row = o => rows.push(o);
+  // 출석
+  row(attendedToday(u)
+    ? { done: true, emoji: '📅', title: '출석 도장', sub: `연속 ${u.attend.streak}일째`, attrs: 'data-nav="quest"' }
+    : { emoji: '📅', title: '출석 도장', sub: '도장 찍고 보상 받기', attrs: 'data-action="check-in"', pill: `+${rewardText(ATTEND.daily)}`, dot: true });
+  // 운동 (휴식일엔 휴식 퀘스트)
+  if (restToday(u)) row({ done: daily.length > 0 && daily.every(r => r.done), emoji: '💤', title: '휴식일', sub: '가벼운 휴식 퀘스트만 해도 충분해요', attrs: 'data-nav="quest"' });
+  else row({ done: exMin >= WALK_REQUIRE_MIN, emoji: '🏃', title: `운동 ${WALK_REQUIRE_MIN}분`, sub: `${Math.min(exMin, 999)} / ${WALK_REQUIRE_MIN}분`, bar: [Math.min(exMin, WALK_REQUIRE_MIN), WALK_REQUIRE_MIN], attrs: 'data-nav="exercise"' });
+  // 산책 (열렸을 때만)
+  if (isOpen(u, 'walk')) {
+    const ws = walkState(u);
+    const w = {
+      ready: { sub: '운동을 채웠어요. 산책 보내 볼까요?', pill: '보내기' },
+      out: { sub: `산책 중 · <span class="num" data-live="walk">${fmtLeft(walkEnd(u) - now())}</span> 남음` },
+      back: { sub: '선물을 가져왔어요!', pill: '받기', dot: true },
+      rested: { sub: '오늘은 다녀왔어요', done: true },
+      locked: { sub: `운동 ${WALK_REQUIRE_MIN}분을 채우면 보낼 수 있어요` },
+    }[ws];
+    row({ emoji: '🐾', title: '산책', attrs: 'data-nav="walk"', ...w });
+  }
+  // 물
+  row({ done: water >= WATER_GOAL, emoji: '💧', title: `물 ${WATER_GOAL}잔`, sub: `${water} / ${WATER_GOAL}잔`, bar: [Math.min(water, WATER_GOAL), WATER_GOAL], attrs: 'data-nav="record"' });
+  // 퀘스트
+  const dDone = daily.filter(r => r.done).length;
+  row({ done: daily.length > 0 && dDone === daily.length, emoji: '📜', title: '오늘의 퀘스트', sub: `${dDone} / ${daily.length} 완료`, attrs: 'data-nav="quest"', pill: claim ? `받기 ${claim}` : '', dot: claim > 0 });
+
+  const doneN = rows.filter(r => r.done).length;
   return `<section class="card today-card">
-    <div class="shortcuts">
-      ${attendedToday(u) ? tile('data-nav="quest"', '📅', '출석', `연속 ${u.attend.streak}일`, false) : tile('data-action="check-in"', '📅', '출석', '도장 찍기', true)}
-      ${tile('data-nav="quest"', '📜', '퀘스트', `${all.filter(r => r.done).length}/${all.length} 완료`, claim > 0)}
-      ${lockTile('walk', '산책') || tile('data-nav="walk"', '🐾', '산책', walkSub, ws === 'ready' || ws === 'back')}
-      ${lockTile('league', '리그') || tile('data-nav="league"', LEAGUE_TIERS[u.league.tier.hard].emoji, '리그', leagueTileSub(u), false)}
-      ${lockTile('friends', '친구') || tile('data-nav="friends"', '💌', '친구', u.friends.list.length ? `친구 ${u.friends.list.length}명` : '친구 찾기', friendInboxCount(u) > 0)}
-      ${lockTile('walk', '도감') || tile('data-nav="dex"', '📖', '도감', `손님 ${Object.keys(u.dex).length}/${GUESTS.length}`, false)}
-    </div>
+    <div class="card-head"><h3>오늘 할 일</h3><span class="small muted num" aria-label="${rows.length}개 중 ${doneN}개 끝냄">${doneN} / ${rows.length}</span></div>
+    <ul class="todo-list">${rows.map(r => `<li><button class="todo${r.done ? ' done' : ''}" ${r.attrs}>
+      <span class="td-icon" aria-hidden="true">${r.done ? '✓' : r.emoji}</span>
+      <span class="td-main"><b>${r.title}</b><span class="td-sub">${r.sub}</span>${r.bar && !r.done ? progressBar(r.bar[0], r.bar[1], r.title) : ''}</span>
+      ${r.pill ? `<span class="td-pill${r.dot ? ' hot' : ''}">${r.pill}</span>` : r.done ? '' : '<span class="td-go" aria-hidden="true">›</span>'}
+      ${r.dot ? '<i class="sc-dot" aria-label="받을 보상 있음"></i>' : ''}
+    </button></li>`).join('')}</ul>
   </section>`;
+}
+/* 홈 아래 작은 바로가기: 리그·친구·도감 (3단계에서 '함께' 탭으로 옮길 예정) */
+function homeLinks(u) {
+  const chip = (id, nav, emoji, label, sub, count) => (!isOpen(u, id)
+    ? `<button class="hl-chip locked" data-action="locked" data-id="${id}"><span aria-hidden="true">🔒</span><b>${label}</b><span>Lv ${UNLOCKS[id].lv}</span></button>`
+    : `<button class="hl-chip" data-nav="${nav}"><span aria-hidden="true">${emoji}</span><b>${label}</b><span>${sub}</span>${count ? `<i class="hl-count num" aria-label="새 소식 ${count}개">${count}</i>` : ''}</button>`);
+  return `<nav class="home-links" aria-label="더 보기">
+    ${chip('league', 'league', LEAGUE_TIERS[u.league.tier.hard].emoji, '리그', leagueTileSub(u))}
+    ${chip('friends', 'friends', '💌', '친구', u.friends.list.length ? `${u.friends.list.length}명` : '찾기', friendInboxCount(u))}
+    ${chip('walk', 'dex', '📖', '도감', `${Object.keys(u.dex).length}/${GUESTS.length}`)}
+  </nav>`;
 }
 
 /* ---------------------------------------------------------
@@ -742,7 +807,6 @@ function todayCard(u) {
 function viewQuest(u) {
   const qs = questRows(u);
   return `${subHead('퀘스트 · 출석', '매일 조금씩, 헬냥이와 함께')}
-  ${attendCard(u)}
   <section class="card">
     <div class="card-head"><h3>${restToday(u) ? '💤 오늘의 휴식 퀘스트' : '오늘의 퀘스트'}</h3><span class="small muted">자정에 바뀌어요</span></div>
     ${restToday(u) ? '<p class="small muted" style="margin:-4px 0 10px">오늘은 휴식일이라 가벼운 퀘스트가 나와요. 휴식일 일퀘 구름담요는 25개예요.</p>' : ''}
@@ -752,6 +816,7 @@ function viewQuest(u) {
     <div class="card-head"><h3>이번 주 퀘스트</h3><span class="small muted">월요일에 바뀌어요</span></div>
     ${questList(qs.weekly, 'weekly')}
   </section>
+  ${attendCard(u)}
   ${freeBlanketCard(u)}`;
 }
 function questList(rows, kind) {
@@ -777,12 +842,14 @@ function attendCard(u) {
   const ms = ATTEND.monthly.map(x => `<span class="ms${monthDays >= x.days ? ' got' : ''}"><b>${x.days}일</b>${rewardText(x.reward)}</span>`).join('');
   return `<section class="card attend-card">
     <div class="card-head"><h3>${m}월 출석부</h3><span class="small muted">연속 <b class="num">${u.attend.streak}</b>일 · 이번 달 <b class="num">${monthDays}</b>일</span></div>
+    ${attendedToday(u) ? '' : `<button class="btn btn-primary btn-block" data-action="check-in">출석 도장 찍기 (+${rewardText(ATTEND.daily)})</button>`}
+    <details class="attend-more"${state.attendOpen ? ' open' : ''} data-attend-more><summary>출석부 · 누적 보상 보기</summary>
     <div class="cal-week" aria-hidden="true">${'일월화수목금토'.split('').map(c => `<span>${c}</span>`).join('')}</div>
     <div class="calendar">${cells.join('')}</div>
     <div class="milestones" aria-label="이번 달 누적 출석 보상">${ms}</div>
     <p class="small muted attend-info">${SHIELD.emoji} ${SHIELD.name} <b class="num">${u.shields}</b>개 · 출석을 하루 빠뜨려도 보호권이 있으면 연속 출석이 이어져요. 💤 휴식일은 보호권 없이도 이어져요</p>
-    ${attendedToday(u) ? '<button class="btn btn-block" disabled>오늘 출석 완료 🐾</button>'
-      : `<button class="btn btn-primary btn-block" data-action="check-in">출석 도장 찍기 (+${rewardText(ATTEND.daily)})</button>`}
+    </details>
+    ${attendedToday(u) ? '<p class="attend-done small">오늘 출석 완료 🐾</p>' : ''}
   </section>`;
 }
 function freeBlanketCard(u) {
@@ -871,55 +938,107 @@ function viewDex(u) {
 /* ---------------------------------------------------------
    F19. 화면: 기록 (6번 식단, 26번 물, 15번 일기)
    --------------------------------------------------------- */
+/* 기록 탭에서 보고 있는 날 (UI 개선 2단계 Q4: 지난날은 보기만, 기록은 오늘만) */
+function recDay(u) {
+  const today = dayKey(), first = dayKey(u.createdAt || now());
+  let k = state.recDay || today;
+  if (k > today) k = today;
+  if (k < first) k = first;
+  return k;
+}
+function recDayLabel(k) {
+  const today = dayKey();
+  if (k === today) return '오늘';
+  if (k === addDays(today, -1)) return '어제';
+  const d = new Date(parseDay(k));
+  return `${d.getMonth() + 1}월 ${d.getDate()}일 (${'일월화수목금토'[d.getDay()]})`;
+}
+function recDateBar(u, k) {
+  const today = dayKey(), first = dayKey(u.createdAt || now());
+  return `<div class="date-bar" role="group" aria-label="기록 날짜">
+    <button class="icon-btn db-arrow" data-action="rec-day" data-d="-1"${k <= first ? ' disabled' : ''} aria-label="전날 기록 보기">‹</button>
+    <div class="db-label"><b>${recDayLabel(k)}</b>${k === today ? '' : '<span class="small muted">지난 기록은 보기만 할 수 있어요</span>'}</div>
+    <button class="icon-btn db-arrow" data-action="rec-day" data-d="1"${k >= today ? ' disabled' : ''} aria-label="다음 날 기록 보기">›</button>
+    ${k === today ? '' : '<button class="btn btn-ghost btn-sm db-today" data-action="rec-day" data-d="0">오늘로</button>'}
+  </div>`;
+}
+/* 기록 탭 맨 위 체중 카드 (내 정보에서 옮겨 왔어요) */
+function weightCard(u) {
+  const diff = u.currentWeight - u.startWeight;
+  const sign = diff > 0 ? '+' : diff < 0 ? '−' : '±';
+  return `<section class="card weight-card">
+    <div class="card-head"><h3>체중</h3><button class="btn btn-secondary btn-sm" data-action="log-weight">⚖️ 오늘 체중 기록</button></div>
+    <div class="wc-now">
+      <b class="num">${fmtKg(u.currentWeight)}<small>kg</small></b>
+      <span class="wc-diff ${diff > 0 ? 'gain' : diff < 0 ? 'lose' : ''}">시작보다 ${sign}${fmtKg(Math.abs(diff))}kg</span>
+      <span class="small muted">목표 ${fmtKg(u.targetWeight)}kg</span>
+    </div>
+    <div class="chart-wrap" data-chart></div>
+    ${weightTable(u)}
+  </section>`;
+}
 function viewRecord(u) {
-  const [from, to] = rangeOfDay(dayKey());
-  const meals = u.meals.filter(m => m.t >= from && m.t < to);
+  const k = recDay(u), isToday = k === dayKey();
+  const [from, to] = rangeOfDay(k);
+  const inDay = x => x.t >= from && x.t < to;
+  const meals = u.meals.filter(inDay);
   const eaten = meals.reduce((s, m) => s + (m.kcal || 0), 0);
-  const water = u.water[dayKey()] || 0;
-  const mood = moodOf(u);
+  const water = u.water[k] || 0;
+  const workouts = u.workouts.filter(inDay);
+  const weights = u.weightLog.filter(inDay);
+  const mood = isToday ? moodOf(u) : null;
   const p = progressOf(u);
-  const diaries = u.diary.slice(-5).reverse();
+  const diaries = (isToday ? u.diary.slice(-5) : u.diary.filter(inDay)).reverse();
+  const exMin = Math.floor(workouts.reduce((s, w) => s + w.sec, 0) / 60);
   return `${appBar(u)}
-  <header class="page-head"><div><h2>오늘의 기록</h2><p>먹고 마신 것에 따라 헬냥이 기분이 바뀌어요</p></div></header>
+  <header class="page-head"><div><h2>기록</h2><p>먹고 마시고 움직인 것에 따라 헬냥이 기분이 바뀌어요</p></div></header>
+  ${weightCard(u)}
+  ${recDateBar(u, k)}
   <section class="card record-summary">
     <div class="rs-cat">${catArt(p.stage, { skin: equippedSkin(u), happy: mood && mood.happy, sweat: mood && mood.sweat, full: mood && mood.full })}</div>
     <div class="rs-main">
-      <span class="mood-chip">${mood ? `${mood.emoji} ${mood.name}` : '😺 평온'}</span>
-      <p>${mood ? mood.msg : '오늘 뭐 먹었는지 알려 달라냥!'}</p>
-      <span class="small muted">식사 ${meals.length}번${eaten ? ` · 약 ${fmtInt(eaten)}kcal` : ''} · 물 ${water}잔</span>
+      ${isToday ? `<span class="mood-chip">${mood ? `${mood.emoji} ${mood.name}` : '😺 평온'}</span>
+      <p>${mood ? mood.msg : '오늘 뭐 먹었는지 알려 달라냥!'}</p>` : `<span class="mood-chip">📖 ${recDayLabel(k)}의 기록</span>
+      <p>${meals.length || water || workouts.length || diaries.length ? '이날도 열심히 했다냥!' : '이날은 남긴 기록이 없다냥.'}</p>`}
+      <span class="small muted">식사 ${meals.length}번${eaten ? ` · 약 ${fmtInt(eaten)}kcal` : ''} · 물 ${water}잔 · 운동 ${exMin}분${!isToday && weights.length ? ` · 체중 ${fmtKg(weights[weights.length - 1].w)}kg` : ''}</span>
     </div>
   </section>
   <section class="card">
-    <div class="card-head"><h3>식단</h3><span class="small muted">편한 방법으로 기록해요</span></div>
-    <div class="meal-quick">${Object.entries(MEAL_TAGS).map(([k, t]) => `<button class="meal-btn tag-${k}" data-action="meal-quick" data-tag="${k}"><span aria-hidden="true">${t.emoji}</span>${t.name}</button>`).join('')}</div>
+    <div class="card-head"><h3>식단</h3>${isToday ? '<span class="small muted">편한 방법으로 기록해요</span>' : ''}</div>
+    ${isToday ? `<div class="meal-quick">${Object.entries(MEAL_TAGS).map(([t, m]) => `<button class="meal-btn tag-${t}" data-action="meal-quick" data-tag="${t}"><span aria-hidden="true">${m.emoji}</span>${m.name}</button>`).join('')}</div>
     <div class="meal-more">
       <button class="btn btn-ghost btn-sm" data-action="meal-search">🔍 음식 검색</button>
       <label class="btn btn-ghost btn-sm" role="button" tabindex="0">📷 사진 기록<input type="file" accept="image/*" hidden data-change="meal-photo"></label>
-    </div>
+    </div>` : ''}
     ${meals.length ? `<ul class="list meal-list">${meals.slice().reverse().map(m => `<li>
       ${m.photo ? `<img class="meal-photo" src="${m.photo}" alt="식사 사진">` : `<span class="li-icon tag-${m.tag}" aria-hidden="true">${MEAL_TAGS[m.tag].emoji}</span>`}
       <span class="li-main"><span class="li-title">${esc(m.name || MEAL_TAGS[m.tag].name)}</span><span class="li-sub">${fmtDateTime(m.t)} · ${MEAL_TAGS[m.tag].name}${m.kcal ? ` · ${fmtInt(m.kcal)}kcal` : ''}</span></span>
-      <button class="icon-btn" data-action="meal-del" data-t="${m.t}" aria-label="이 기록 지우기">✕</button>
-    </li>`).join('')}</ul>` : '<p class="empty">오늘 식단 기록이 아직 없어요.</p>'}
+      ${isToday ? `<button class="icon-btn" data-action="meal-del" data-t="${m.t}" aria-label="이 기록 지우기">✕</button>` : ''}
+    </li>`).join('')}</ul>` : `<p class="empty">${isToday ? '오늘 식단 기록이 아직 없어요.' : '이날 식단 기록이 없어요.'}</p>`}
   </section>
   <section class="card water-card">
     <div class="card-head"><h3>물 마시기</h3><span class="small muted num">${water} / ${WATER_GOAL}잔</span></div>
     <div class="water-row">
       <div class="water-cat" data-water-cat>${catArt(p.stage, { skin: equippedSkin(u), happy: true })}<span class="bowl" aria-hidden="true">🥣</span></div>
-      <div class="cups" aria-label="오늘 물 ${water}잔">${Array.from({ length: WATER_GOAL }, (_, i) => `<span class="cup${i < water ? ' full' : ''}" aria-hidden="true"></span>`).join('')}</div>
+      <div class="cups" aria-label="${isToday ? '오늘' : recDayLabel(k)} 물 ${water}잔">${Array.from({ length: WATER_GOAL }, (_, i) => `<span class="cup${i < water ? ' full' : ''}" aria-hidden="true"></span>`).join('')}</div>
     </div>
-    <div class="action-row">
+    ${isToday ? `<div class="action-row">
       <button class="btn btn-secondary" data-action="water" data-d="1">💧 물 한 잔 마셨어요</button>
       <button class="btn btn-ghost" data-action="water" data-d="-1"${water ? '' : ' disabled'}>한 잔 빼기</button>
-    </div>
+    </div>` : ''}
   </section>
   <section class="card">
-    <div class="card-head"><h3>일기</h3><button class="btn btn-primary btn-sm" data-action="diary-new">✏️ 쓰기</button></div>
+    <div class="card-head"><h3>운동</h3><span class="small muted">${workouts.length}번 · ${exMin}분</span></div>
+    ${workouts.length ? workoutList(workouts.slice().reverse())
+      : `<p class="empty">${isToday ? '오늘은 아직 운동 전이에요.' : '이날은 운동 기록이 없어요.'}</p>${isToday ? '<button class="btn btn-ghost btn-block" data-nav="exercise">🏃 운동하러 가기</button>' : ''}`}
+  </section>
+  <section class="card">
+    <div class="card-head"><h3>일기</h3>${isToday ? '<button class="btn btn-primary btn-sm" data-action="diary-new">✏️ 쓰기</button>' : ''}</div>
     ${diaries.length ? `<ul class="diary-list">${diaries.map(d => `<li>
       <div class="d-head"><span class="li-sub">${fmtDateTime(d.t)}</span><span class="d-stickers">${(d.stickers || []).map(id => (STICKERS.find(s => s.id === id) || {}).emoji || '').join('')}</span></div>
       ${d.text ? `<p>${esc(d.text).replace(/\n/g, '<br>')}</p>` : ''}
       ${d.a ? `<p class="d-qa"><b>Q. ${esc(d.q)}</b><br>${esc(d.a)}</p>` : ''}
-    </li>`).join('')}</ul>` : '<p class="empty">오늘 하루를 짧게 남겨 볼까요?</p>'}
+    </li>`).join('')}</ul>` : `<p class="empty">${isToday ? '오늘 하루를 짧게 남겨 볼까요?' : '이날 쓴 일기가 없어요.'}</p>`}
   </section>`;
 }
 
@@ -1017,6 +1136,21 @@ function decoHTML(u) {
     <button class="deco-auto${u.bg === 'auto' ? ' on' : ''}" data-action="equip-bg" data-id="auto">
       ${itemThumb(bgById(seasonBgId()))}<span><b>계절 따라 자동</b><span class="small muted">지금은 ${bgById(seasonBgId()).name}</span></span>${u.bg === 'auto' ? '<span class="eq">사용 중</span>' : ''}</button>
     <div class="deco-grid">${visibleBgs.map(bgCell).join('')}</div>
+  </section>
+  ${inventoryCard(u)}`;
+}
+/* 보관함: 상점에서 산 방 물건 (UI 개선 2단계: 내 정보에서 꾸미기로 옮겼어요) */
+function inventoryCard(u) {
+  const have = ITEMS.filter(it => (u.inventory[it.id] || 0) > 0).length;
+  return `<section class="card inventory-card">
+    <div class="card-head"><h3>보관함</h3><span class="small muted num">${have} / ${ITEMS.length}</span></div>
+    <p class="small muted" style="margin:-4px 0 12px">상점에서 산 물건은 냥이 방에 놓여요. 홈의 '배치 바꾸기'로 자리를 옮길 수 있어요.</p>
+    <div class="inv-grid">
+      ${ITEMS.map(it => {
+        const n = u.inventory[it.id] || 0;
+        return `<div class="inv${n ? '' : ' none'}"><div class="inv-art">${itemArt(it)}</div><div class="inv-name">${it.name}</div><div class="inv-count">${n}개</div></div>`;
+      }).join('')}
+    </div>
   </section>`;
 }
 function exchangeHTML(u) {
@@ -1215,7 +1349,14 @@ function fakePay(title, price, desc, onPaid) {
 
 const featureActions = {
   'set-tab': el => { state[el.dataset.key] = el.dataset.tab; render(); },
+  'go-card': el => { // 다른 화면으로 가서 그 화면의 카드 하나로 스크롤해요 (내 정보 메뉴)
+    const sel = el.dataset.sel;
+    go(el.dataset.to);
+    setTimeout(() => { const t = sel && document.querySelector(sel); if (t) t.scrollIntoView({ block: 'start', behavior: 'smooth' }); }, 80);
+  },
+  'rec-day': el => { const u = me(), d = Number(el.dataset.d); state.recDay = d ? addDays(recDay(u), d) : null; render(); },
   'set-tab-nav': el => { state[el.dataset.key] = el.dataset.tab; closeModal(); go(el.dataset.to); },
+  'cur-info': el => { const u = me(); if (u && CURRENCY[el.dataset.k]) openModal(curInfoHTML(u, el.dataset.k)); },
 
   'check-in': () => {
     const u = me();
@@ -1737,7 +1878,7 @@ function parseBackup(text) {
 function backupCard(u) {
   const last = u.lastBackup ? fmtDateLong(u.lastBackup) : null;
   const old = !u.lastBackup || now() - u.lastBackup > 14 * DAY_MS;
-  return `<section class="card">
+  return `<section class="card backup-card">
     <div class="card-head"><h3>기록 백업</h3>${last ? `<span class="small muted">마지막 백업 ${last}</span>` : ''}</div>
     <p class="small muted" style="margin:-4px 0 12px">기록은 이 브라우저에만 저장돼요. 브라우저 데이터를 지우면 사라지니 가끔 파일로 받아 두세요. 다른 기기에서는 로그인 화면의 '백업 파일로 계정 되살리기'로 옮길 수 있어요.</p>
     ${old ? `<p class="small backup-warn">${last ? '백업한 지 2주가 지났어요.' : '아직 백업한 적이 없어요.'}</p>` : ''}
@@ -2771,3 +2912,11 @@ function friendDexHTML(u) {
       : '<p class="empty">아직 놀러 온 친구 고양이가 없어요.</p>'}
   </section>`;
 }
+
+/* 접었다 펴는 칸의 상태를 다시 그려도 그대로 두기 (출석부 · 체중 표) */
+document.addEventListener('toggle', e => {
+  const d = e.target;
+  if (!(d instanceof HTMLDetailsElement)) return;
+  if (d.matches('[data-attend-more]')) state.attendOpen = d.open;
+  else if (d.matches('[data-weight-table]')) state.weightOpen = d.open;
+}, true);

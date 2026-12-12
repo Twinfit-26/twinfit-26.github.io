@@ -406,7 +406,7 @@ const ICON = {
   dream: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 14.5A7.5 7.5 0 0 1 9.5 4.5a7.5 7.5 0 1 0 10 10Z"/><path d="M16 4.5h3l-3 3.5h3"/></svg>',
 };
 ICON.shop = ICON.store;
-const coinIcon = () => '<span class="coin-icon" aria-hidden="true">냥</span>';
+const coinIcon = () => `<span class="coin-icon" aria-hidden="true">${PAW_SVG}</span>`; // 발바닥 동전 (features.js PAW_SVG)
 
 /* ---------------------------------------------------------
    6. 화면 전환
@@ -431,6 +431,7 @@ function route() {
   const lock = me() && viewLocked(me(), state.view); // 아직 안 열린 기능 화면이면 홈으로 (guide.js)
   if (lock) { toast(`🔒 ${UNLOCKS[lock].name}은(는) ${lockText(lock)}`); state.view = 'home'; history.replaceState(null, '', '#home'); }
   if (state.view !== 'home') state.roomEdit = false;
+  if (state.view !== 'record') state.recDay = null; // 기록 탭은 다시 들어오면 오늘부터 보여줘요
   render();
 }
 function go(view) {
@@ -467,7 +468,8 @@ function renderTabbar(u) {
   if (!u) { bar.hidden = true; return; }
   bar.hidden = false;
   const cur = SUB_VIEWS[state.view] || state.view;
-  const claim = claimableCount(u) > 0 || !attendedToday(u) || walkState(u) === 'back' || friendInboxCount(u) > 0;
+  // 빨간 점 규칙 (UI 개선 2단계): '지금 받을 보상'이 있을 때만 — 출석 도장, 퀘스트·월정액 받기, 산책 선물. 친구 소식은 숫자 배지로 따로 보여줘요
+  const claim = claimableCount(u) > 0 || !attendedToday(u) || walkState(u) === 'back';
   bar.innerHTML = TABS.map(([v, label]) => {
     const on = cur === v;
     const live = v === 'exercise' && (u.active || u.stageRun) ? '<i class="dot-live" aria-label="운동 중"></i>'
@@ -482,7 +484,7 @@ function afterRender(u) {
   if ((u.active && (state.view === 'home' || state.view === 'exercise')) || (walking && (state.view === 'home' || state.view === 'walk'))) {
     tickTimer = setInterval(updateLive, 250);
   }
-  if (state.view === 'me') drawChart(u);
+  if (state.view === 'record') drawChart(u);
   if (state.view === 'home') noteGuest(u);
 }
 
@@ -584,17 +586,18 @@ function viewHome(u) {
   ${levelChip(u)}
   ${u.active ? activeBanner(u) : ''}
   ${u.stageRun ? stageBanner(u) : ''}
-  <section class="card room-card">
+  <section class="card room-card home-room">
     <div class="bubble">${bubble}</div>
     ${roomHTML(u, p, pop)}
     ${owned.length ? roomEditBar(u) : '<p class="room-empty">상점에서 물건을 사면 냥이 방에 놓이고, 손님이 놀러 와요</p>'}
   </section>
+  <div class="action-row home-actions">
+    <button class="btn btn-primary btn-lg" data-nav="exercise">${u.active || u.stageRun ? '▶ 운동 이어서' : '🏃 운동 시작'}</button>
+    <button class="btn btn-secondary btn-lg" data-action="log-weight">⚖️ 체중 기록</button>
+  </div>
   ${todayCard(u)}
   ${progressCard(u, p)}
-  <div class="action-row">
-    <button class="btn btn-primary btn-lg" data-nav="exercise">🏃 운동하러 가기</button>
-    <button class="btn btn-secondary btn-lg" data-action="log-weight">⚖️ 체중 기록</button>
-  </div>`;
+  ${homeLinks(u)}`;
 }
 
 /* 8번 BMI: 설정에서 고른 방식으로 보여줘요 (체형으로만 / 진행률만 / 숫자) */
@@ -614,14 +617,16 @@ function progressCard(u, p) {
     return `<section class="card">${bar}<p class="left-kg">${p.stage === 0 ? '🎉 목표를 달성했어요!' : '한 걸음씩 가까워지고 있어요'}</p></section>`;
   }
   const bmi = bmiOf(u);
-  return `<section class="card">${bar}
+  return `<section class="card progress-card">${bar}
+    <p class="left-kg">${p.stage === 0 ? '🎉 목표 체중을 달성했어요!' : `목표까지 <b class="num">${fmtKg(p.leftKg)}kg</b> 남았어요`}</p>
+    <details class="pc-more"><summary>시작·현재·목표 체중 보기</summary>
     <div class="stat-row">
       <div class="stat"><span>시작</span><b class="num">${fmtKg(u.startWeight)}<small>kg</small></b></div>
       <div class="stat hl"><span>현재</span><b class="num">${fmtKg(u.currentWeight)}<small>kg</small></b></div>
       <div class="stat"><span>목표</span><b class="num">${fmtKg(u.targetWeight)}<small>kg</small></b></div>
     </div>
-    <p class="left-kg">${p.stage === 0 ? '🎉 목표 체중을 달성했어요!' : `목표까지 <b class="num">${fmtKg(p.leftKg)}kg</b> 남았어요`}</p>
     ${bmi ? `<p class="bmi-line">BMI <b class="num">${bmi.toFixed(1)}</b> <span class="muted">· 참고용 숫자예요. 몸은 숫자보다 많은 걸 말해요</span></p>` : ''}
+    </details>
     ${p.gained ? '<p class="small muted" style="text-align:center;margin:6px 0 0">시작 체중보다 조금 늘었어요. 천천히 다시 해 보자냥</p>' : ''}
   </section>`;
 }
@@ -643,11 +648,9 @@ function viewExercise(u) {
   return `
   ${appBar(u)}
   <header class="page-head">
-    <div><h2>운동하기</h2><p>1kcal = 1코인 · 운동 1분 = 경험치 ${EXP_PER_MIN}</p></div>
+    <div><h2>운동하기</h2><p>카드를 누르면 바로 타이머가 시작돼요</p></div>
   </header>
   ${m.parts.length ? `<p class="bonus-line">✨ 지금 보너스 코인 <b class="num">×${m.mult.toFixed(2)}</b>${xm.mult > 1 ? ` · 경험치 <b class="num">×${xm.mult.toFixed(2)}</b>` : ''} <span class="muted">(${m.parts.join(' · ')})</span></p>` : ''}
-  ${isOpen(u, 'stage') ? stageEntryCard(u) : lockedCard('stage')}
-  ${isOpen(u, 'raid') ? raidEntryCard(u) : lockedCard('raid')}
   <div class="ex-grid">
     ${EXERCISES.map(ex => `
       <button class="card ex-card" data-action="start-ex" data-ex="${ex.id}">
@@ -661,10 +664,15 @@ function viewExercise(u) {
         </span>
       </button>`).join('')}
   </div>
+  <div class="ex-more">
+    ${isOpen(u, 'stage') ? stageEntryCard(u) : lockedCard('stage')}
+    ${isOpen(u, 'raid') ? raidEntryCard(u) : lockedCard('raid')}
+  </div>
   <section class="card">
-    <div class="card-head"><h3>최근 운동</h3></div>
-    ${workoutList(u.workouts.slice(-5).reverse())}
-  </section>`;
+    <div class="card-head"><h3>최근 운동</h3>${u.workouts.length > 3 ? '<button class="btn btn-ghost btn-sm" data-nav="record">전체 기록 ›</button>' : ''}</div>
+    ${workoutList(u.workouts.slice(-3).reverse())}
+  </section>
+  <p class="ex-formula small muted">💡 1kcal = 1코인 · 운동 1분 = 경험치 ${EXP_PER_MIN}</p>`;
 }
 
 function viewTimer(u) {
@@ -787,41 +795,20 @@ function viewMe(u) {
     <div class="tile"><span>총 운동 시간</span><b>${totalSec ? fmtDuration(totalSec) : '0분'}</b></div>
     <div class="tile"><span>총 소모 칼로리</span><b class="num">${fmtInt(totalKcal)}<small>kcal</small></b></div>
     <div class="tile"><span>연속 출석</span><b class="num">${u.attend.streak}<small>일</small></b></div>
+    <div class="tile"><span>${SHIELD.emoji} 보호권</span><b class="num">${u.shields}<small>개</small></b></div>
   </div>
-  <section class="card">
-    <div class="card-head"><h3>재화</h3></div>
-    <div class="cur-grid">
-      ${['coins', 'blankets', 'shards'].map(k => `<div class="cur-tile">${curIcon(k)}<span>${CURRENCY[k].name}</span><b class="num">${fmtInt(u[k])}</b></div>`).join('')}
-      <div class="cur-tile"><span class="cur-icon" aria-hidden="true">${SHIELD.emoji}</span><span>보호권</span><b class="num">${u.shields}</b></div>
-    </div>
+  <section class="card me-menu-card">
+    <ul class="me-menu">
+      <li><button data-nav="record"><span aria-hidden="true">⚖️</span><b>체중 · 운동 기록</b><span class="mm-sub">기록 탭에서 봐요</span><i aria-hidden="true">›</i></button></li>
+      <li><button data-action="set-goal"><span aria-hidden="true">🎯</span><b>목표 다시 정하기</b><span class="mm-sub">목표 ${fmtKg(u.targetWeight)}kg</span><i aria-hidden="true">›</i></button></li>
+      ${isOpen(u, 'walk') ? '<li><button data-nav="dex"><span aria-hidden="true">🗂️</span><b>도감</b><i aria-hidden="true">›</i></button></li>' : ''}
+      <li><button data-action="go-card" data-to="settings" data-sel=".guide-card"><span aria-hidden="true">${GUIDE_BOOK.emoji}</span><b>헬냥이 안내서</b><span class="mm-sub">안내 다시 보기</span><i aria-hidden="true">›</i></button></li>
+      <li><button data-action="go-card" data-to="settings" data-sel=".backup-card"><span aria-hidden="true">💾</span><b>기록 백업</b><span class="mm-sub">${u.lastBackup ? fmtDateLong(u.lastBackup) : '아직 안 했어요'}</span><i aria-hidden="true">›</i></button></li>
+      <li><button data-nav="settings"><span aria-hidden="true">⚙️</span><b>설정</b><span class="mm-sub">소리 · 알림 · 화면</span><i aria-hidden="true">›</i></button></li>
+      <li><button data-action="logout"><span aria-hidden="true">🚪</span><b>로그아웃</b><i aria-hidden="true">›</i></button></li>
+    </ul>
   </section>
-  <section class="card">
-    <div class="card-head"><h3>체중 변화</h3><button class="btn btn-secondary btn-sm" data-action="log-weight">+ 기록</button></div>
-    <div class="chart-wrap" data-chart></div>
-    ${weightTable(u)}
-  </section>
-  <section class="card">
-    <div class="card-head"><h3>운동 기록</h3><span class="small muted">${u.workouts.length}회</span></div>
-    ${workoutList(u.workouts.slice(-10).reverse())}
-  </section>
-  <section class="card">
-    <div class="card-head"><h3>보관함</h3></div>
-    <div class="inv-grid">
-      ${ITEMS.map(it => {
-        const n = u.inventory[it.id] || 0;
-        return `<div class="inv${n ? '' : ' none'}"><div class="inv-art">${itemArt(it)}</div><div class="inv-name">${it.name}</div><div class="inv-count">${n}개</div></div>`;
-      }).join('')}
-    </div>
-  </section>
-  <div class="me-links">
-    <button class="btn btn-ghost" data-nav="dex">📖 도감</button>
-    <button class="btn btn-ghost" data-nav="settings">⚙️ 설정</button>
-  </div>
-  <button class="btn btn-ghost btn-block" data-action="set-goal" style="margin-bottom:10px">🎯 목표 다시 정하기</button>
-  <div class="bottom-actions">
-    <button class="btn btn-ghost" data-action="logout">로그아웃</button>
-    <button class="btn btn-danger" data-action="delete-account">계정 삭제</button>
-  </div>`;
+  <p class="me-delete"><button class="btn-link danger" data-action="delete-account">계정 삭제</button></p>`;
 }
 
 function weightTable(u) {
@@ -856,7 +843,7 @@ function drawChart(u) {
     wrap.innerHTML = '<p class="empty">체중을 두 번 이상 기록하면 변화 그래프가 그려져요.</p>';
     return;
   }
-  const Wd = Math.max(260, wrap.clientWidth), Ht = 220;
+  const Wd = Math.max(260, wrap.clientWidth), Ht = 190;
   const pad = { l: 34, r: 10, t: 26, b: 26 };
   const pw = Wd - pad.l - pad.r, ph = Ht - pad.t - pad.b;
   const ws = log.map(d => d.w);
@@ -935,7 +922,7 @@ function drawChart(u) {
 let resizeTimer = null;
 window.addEventListener('resize', () => {
   clearTimeout(resizeTimer);
-  resizeTimer = setTimeout(() => { const u = me(); if (u && state.view === 'me') drawChart(u); }, 150);
+  resizeTimer = setTimeout(() => { const u = me(); if (u && state.view === 'record') drawChart(u); }, 150);
 });
 
 /* ---------------------------------------------------------
