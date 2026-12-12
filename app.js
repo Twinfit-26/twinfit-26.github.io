@@ -520,7 +520,11 @@ function renderView() {
   if (u) syncDay(u);
   stageOnRender(); // 스테이지 전투 화면을 떠나면 진행 중인 세트를 끝내요 (stage.js)
   const el = document.getElementById('view');
-  el.innerHTML = !u ? viewAuth() : (VIEW_FN[state.view] || viewHome)(u);
+  const html = !u ? viewAuth() : (VIEW_FN[state.view] || viewHome)(u);
+  // 같은 화면을 다시 그릴 때는 바뀐 곳만 고쳐요 (QA 2026-12-12: 누를 때마다 깜빡여요).
+  // 통째로 바꾸면 그림을 다시 읽고 숨쉬기 같은 움직임이 처음부터 다시 돌아서 깜빡여 보였어요.
+  if (state.prevView === state.view && el.firstChild) patchHTML(el, html);
+  else el.innerHTML = html;
   el.classList.toggle('no-tabbar', !u);
   if (state.prevView !== state.view) {
     el.style.animation = 'none'; void el.offsetHeight; el.style.animation = '';
@@ -533,6 +537,59 @@ function renderView() {
   else if (u && u.league.result && state.view === 'home') setTimeout(showLeagueResult, 600);
   else if (u && u.raids && state.view === 'home' && syncRaids(u).result) setTimeout(showRaidResult, 600);
   if (u) guideAfterRender(u); // 진행 중인 안내를 다시 그리거나, 처음 들어온 화면의 안내를 시작해요 (guide.js)
+}
+
+/* 바뀐 곳만 고치기 (작은 DOM 맞추기)
+   - 새 HTML 을 만들어 두고, 지금 화면과 같은 자리의 같은 태그는 그대로 두고 속성·글자만 맞춰요.
+   - 태그가 다르거나 id·data-key 가 다르면 그 칸만 새것으로 바꿔요.
+   - 입력칸 값·체크·선택도 새 HTML 대로 맞춰요 (통째로 바꾸던 예전 동작과 같게). */
+function patchHTML(el, html) {
+  const tpl = document.createElement('template');
+  tpl.innerHTML = html;
+  patchChildren(el, tpl.content);
+}
+function patchChildren(from, to) {
+  let a = from.firstChild, b = to.firstChild;
+  while (b) {
+    const nextB = b.nextSibling;
+    if (!a) { from.appendChild(b); b = nextB; continue; }
+    const nextA = a.nextSibling;
+    if (sameNode(a, b)) patchNode(a, b);
+    else from.replaceChild(b, a);
+    a = nextA; b = nextB;
+  }
+  while (a) { const n = a.nextSibling; from.removeChild(a); a = n; }
+}
+function sameNode(a, b) {
+  if (a.nodeType !== b.nodeType) return false;
+  if (a.nodeType !== 1) return true;
+  if (a.tagName !== b.tagName) return false;
+  if (a.tagName === 'CANVAS' || a.tagName === 'IFRAME') return false; // 안에 그린 것은 맞출 수 없어요
+  return a.id === b.id && a.getAttribute('data-key') === b.getAttribute('data-key');
+}
+function patchNode(a, b) {
+  if (a.nodeType !== 1) { if (a.nodeValue !== b.nodeValue) a.nodeValue = b.nodeValue; return; }
+  // 속성 맞추기
+  for (let i = a.attributes.length - 1; i >= 0; i--) {
+    const at = a.attributes[i];
+    if (!b.hasAttributeNS(at.namespaceURI, at.localName)) a.removeAttributeNS(at.namespaceURI, at.localName);
+  }
+  for (const at of b.attributes) {
+    if (a.getAttributeNS(at.namespaceURI, at.localName) !== at.value) a.setAttributeNS(at.namespaceURI, at.name, at.value);
+  }
+  const tag = a.tagName;
+  if (tag === 'TEXTAREA') { if (a.value !== b.value) a.value = b.value; return; }
+  patchChildren(a, b);
+  if (tag === 'INPUT') {
+    if (a.type !== 'file' && a.value !== b.value) a.value = b.value;
+    if (a.checked !== b.checked) a.checked = b.checked;
+  } else if (tag === 'OPTION') {
+    if (a.selected !== b.selected) a.selected = b.selected;
+  } else if (tag === 'SELECT') {
+    if (a.selectedIndex !== b.selectedIndex) a.selectedIndex = b.selectedIndex;
+  } else if (tag === 'DETAILS') {
+    if (a.open !== b.open) a.open = b.open;
+  }
 }
 
 function renderTabbar(u) {
@@ -746,10 +803,11 @@ function viewExercise(u) {
   return `
   ${appBar(u)}
   <header class="page-head">
-    <div><h2>운동하기</h2><p>카드를 누르면 바로 타이머가 시작돼요</p></div>
+    <div><h2>운동하기</h2><p>운동하는 방법은 두 가지예요: 개인 운동과 스테이지 모드</p></div>
   </header>
   ${m.parts.length ? `<p class="bonus-line">✨ 지금 보너스 코인 <b class="num">×${m.mult.toFixed(2)}</b>${xm.mult > 1 ? ` · 경험치 <b class="num">×${xm.mult.toFixed(2)}</b>` : ''} <span class="muted">(${m.parts.join(' · ')})</span></p>` : ''}
   ${isOpen(u, 'raid') ? raidBanner(u) : ''}
+  <div class="ex-group-head"><h3><span aria-hidden="true">🏃</span> 개인 운동</h3><p>카드를 누르면 타이머가 시작돼요. 내 페이스로 운동하고, 운동량은 리그·친구 순위에 들어가요</p></div>
   <div class="ex-grid">
     ${EXERCISES.map(ex => `
       <button class="card ex-card" data-action="start-ex" data-ex="${ex.id}">
@@ -763,6 +821,7 @@ function viewExercise(u) {
         </span>
       </button>`).join('')}
   </div>
+  <div class="ex-group-head"><h3><span aria-hidden="true">⚔️</span> 스테이지 모드</h3><p>소리와 화면 안내에 맞춰 동작을 하면 악몽 몬스터를 공격하는 게임이에요</p></div>
   <div class="ex-more">
     ${isOpen(u, 'stage') ? stageEntryCard(u) : lockedCard('stage')}
   </div>
@@ -784,7 +843,7 @@ function viewTimer(u) {
   const paused = !!u.active.pausedAt;
   return `
   <section class="timer-screen${paused ? ' is-paused' : ''}">
-    <p class="timer-label tone-${ex.id}">${ex.emoji} ${ex.name} ${paused ? '일시정지 중' : '중'}</p>
+    <p class="timer-label tone-${ex.id}">${ex.emoji} 헬냥이와 함께 ${ex.name} ${paused ? '일시정지 중' : '중'}</p>
     <div class="runner">${runner}</div>
     <div class="clock" data-live="clock" role="timer" aria-label="운동 시간">${fmtClock(sec)}</div>
     <div class="timer-stats">
@@ -1501,6 +1560,43 @@ document.addEventListener('visibilitychange', () => {
   if (u && u.quests.day !== dayKey()) render(); else updateLive();
 });
 setInterval(checkReminder, 30000);
+
+/* 휴대폰 뒤로 가기 (QA 2026-12-12: 뒤로 가기를 누르면 앱이 바로 꺼졌어요)
+   안드로이드 앱(Capacitor App 플러그인)에서만 받아요. 웹은 브라우저 뒤로 가기(주소 #기록)를 그대로 써요.
+   순서: 창 닫기 → 안내 멈추기 → 화면 안쪽 칸 → 화면의 ‹ 버튼(하위 화면) → 홈 → 앱 닫기(2초 안에 한 번 더) */
+let backArmedAt = 0;
+function handleBack() {
+  const u = me();
+  if (document.getElementById('modal-root').childElementCount) { closeModal(); return; }
+  if (tour.i >= 0) {
+    const g = curGuide();
+    if (g && g.must && !tour.replay) toast('첫 안내는 끝까지 함께해 줘요. 거의 다 왔다냥!');
+    else endGuide(false);
+    return;
+  }
+  if (u && state.view === 'friends' && state.friendTab === 'add') { state.friendTab = 'list'; render(); return; }
+  if (u && state.view === 'stagerun' && u.stageRun) { toast('전투 화면의 버튼으로 쉬거나 끝내 주세요'); return; }
+  const back = u && SUB_VIEWS[state.view] && document.querySelector('#view .back-btn[data-nav]');
+  if (back) { go(back.dataset.nav); return; }
+  if (u && SUB_VIEWS[state.view]) { go(SUB_VIEWS[state.view]); return; }
+  if (u && state.view !== 'home') { go('home'); return; }
+  if (u && u.isDemo) {
+    confirmModal({ art: '🐾', title: '체험 계정에서 나갈까요?', text: '로그인 화면으로 돌아가요. 체험 계정 기록은 다시 들어오면 새로 채워져요.', ok: '로그인 화면으로', cancel: '계속 둘러보기', onOk: () => actions.logout() });
+    return;
+  }
+  if (Date.now() - backArmedAt < 2000) { exitNativeApp(); return; }
+  backArmedAt = Date.now();
+  toast('한 번 더 누르면 앱이 닫혀요');
+}
+function exitNativeApp() {
+  try { window.Capacitor.nativeCallback('App', 'exitApp', {}); } catch (e) { console.warn('앱을 닫지 못했어요', e); }
+}
+(function listenNativeBack() {
+  const cap = window.Capacitor;
+  if (!(cap && typeof cap.isNativePlatform === 'function' && cap.isNativePlatform())) return;
+  if (typeof cap.isPluginAvailable === 'function' && !cap.isPluginAvailable('App')) return; // 플러그인이 없는 예전 APK
+  try { cap.addListener('App', 'backButton', handleBack); } catch (e) { console.warn('뒤로 가기를 연결하지 못했어요', e); }
+})();
 
 // 예전 체험 계정으로 로그인된 채라면, 시작할 때 새 체험 계정으로 바꿔요
 if (db.session === DEMO_ID && db.users[DEMO_ID] && db.users[DEMO_ID].demoV !== DEMO_VERSION) {

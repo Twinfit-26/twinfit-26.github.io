@@ -30,6 +30,7 @@ function normalizeStage(u) {
   s.daily = s.daily || { day: null, done: [] };                 // 오늘의 스테이지를 깬 세계 (in/out)
   s.dex = s.dex || {};                                          // 몬스터 id → 처음 쓰러뜨린 시각
   s.kills = s.kills || {};                                      // 몬스터 id → 쓰러뜨린 수
+  s.calib = s.calib || {};                                      // 자세 맞추기: 동작 id → { tilt: 내 기준 각도, peak, at }
   s.prefs = Object.assign({ inCount: 'beat', outMode: 'voice', outKind: 'walk', voice: true, restSec: STAGE_REST.defaultSec, restAuto: true }, s.prefs || {});
   if (u.stageRun === undefined) u.stageRun = null;
   if (u.stageRun && u.stageRun.uhp === undefined) Object.assign(u.stageRun, fightDefaults(u));
@@ -376,31 +377,116 @@ async function startSet(moveId) {
   r.idleAt = null; // 쉬는 중에 동작을 고르면 휴식을 끝내고 바로 시작해요
   const mv = moveById(moveId);
   let how = r.count === 'sensor' && mv.sensor ? 'sensor' : 'beat';
-  if (how === 'sensor' && !(await motionAllowed())) { how = 'beat'; toast('동작 센서를 쓸 수 없어서 박자 따라 하기로 할게요'); if (ghostLocked(r) && r.ghost.conds.count === 'sensor') voidGhost(u, '센서를 쓸 수 없었어요'); }
-  S.set = { move: mv.id, target: mv.set, done: 0, how, phase: 'count', n: 3 };
+  // 박자 따라 하기도 폰 움직임을 확인해요 (QA 2026-12-12). 허락을 묻는 브라우저(아이폰)는 여기서 묻고,
+  // 허락 결과와 상관없이 센서 값이 실제로 들어오는지로 판단해요 (2.5초 동안 없으면 확인 없이: motionCheck)
+  const hasMotion = typeof DeviceMotionEvent !== 'undefined';
+  if (hasMotion) await motionAllowed();
+  if (S.set || !me() || me().stageRun !== r) return;
+  if (how === 'sensor' && !hasMotion) { how = 'beat'; toast('동작 센서를 쓸 수 없어서 박자 따라 하기로 할게요'); if (ghostLocked(r) && r.ghost.conds.count === 'sensor') voidGhost(u, '센서를 쓸 수 없었어요'); }
+  // 각도로 세는 동작은 먼저 지금 자세를 알아봐요: 가만히 선 자세(매번) → 처음이면 연습 3번으로 내 각도
+  const calib = how === 'sensor' && mv.how === 'tilt';
+  const st = S.set = { move: mv.id, target: mv.set, done: 0, how, phase: calib ? 'still' : 'count', n: 3, miss: 0, misses: 0, checked: null, probe: null, say: '' };
+  if (hasMotion) motionWatch(st); // 박자 따라 하기·다른 동작은 3·2·1 동안의 평균을 기준으로 잡아요
+  else st.checked = false;
   Sound.ensure();
-  Voice.say(`${mv.name} ${koCount(mv.set)}번! 준비`, true);
+  if (calib) {
+    st.say = `폰을 ${HOLD_TEXT[mv.hold]} 똑바로 서 주세요`;
+    Voice.say(`${mv.name}. ${st.say}`, true);
+    calibNag(st, 'still');
+  } else Voice.say(`${mv.name} ${koCount(mv.set)}번! 폰은 ${HOLD_TEXT[mv.hold]}. 준비`, true);
   render();
+  if (S.motion) later(() => { // 2.5초 동안 센서 값이 하나도 없으면(컴퓨터 등) 움직임 확인 없이 해요
+    if (S.set !== st || !S.motion || S.motion.got) return;
+    sensorOff(); st.checked = false;
+    if (st.how === 'sensor') { st.how = 'beat'; toast('센서 값이 없어서 박자 따라 하기로 바꿨어요'); voidGhost(me(), '센서 값이 없었어요'); if (st.phase === 'go') beatLoop(); }
+    if (st.phase === 'still' || st.phase === 'probe') { countdown(st); return; }
+    render();
+  }, 2500);
+  if (!calib) later(() => countdown(st), 0);
+}
+/** 3·2·1 뒤에 박자(또는 센서)로 세기 시작 */
+function countdown(st) {
+  if (S.set !== st) return;
+  const mv = moveById(st.move);
+  if (st.phase !== 'count') { st.phase = 'count'; st.say = ''; Voice.say(`${mv.name} ${koCount(mv.set)}번! 준비`, true); render(); }
   const tick = n => {
-    if (!S.set) return;
-    S.set.n = n;
+    if (S.set !== st) return;
+    st.n = n;
     setLive('cue', n ? String(n) : '시작!');
     Voice.beep(n ? 660 : 990, 0.15);
     if (n) later(() => tick(n - 1), 900);
-    else later(() => { if (!S.set) return; S.set.phase = 'go'; if (how === 'beat') beatLoop(); else sensorOn(); setLive('cue', how === 'beat' ? mv.cue[0] : '움직여요!'); }, 500);
+    else later(() => { if (S.set !== st) return; st.phase = 'go'; if (st.how === 'beat') beatLoop(); else sensorOn(); setLive('cue', st.how === 'beat' ? mv.cue[0] : '움직여요!'); render(); }, 500);
   };
   later(() => tick(3), 700);
+}
+/** 자세 맞추기 중에 오래 안 되면 다시 알려 줘요 */
+function calibNag(st, phase) {
+  later(() => {
+    if (S.set !== st || st.phase !== phase) return;
+    const mv = moveById(st.move);
+    const t = phase === 'still' ? `가만히 똑바로 서 주세요. 폰은 ${HOLD_TEXT[mv.hold]}`
+      : `움직임이 작아요. 폰이 앞주머니에 세로로 있는지 보고 ${mv.name}를 크게 해 주세요`;
+    calibSay(st, t); Voice.say(t, true);
+    calibNag(st, phase);
+  }, phase === 'still' ? 6000 : STAGE_CALIB.hintMs);
+}
+function calibSay(st, text) { st.say = text; setLive('calib', text); }
+/** 선 자세가 잡혔어요: 처음이면 연습으로, 아니면 바로 3·2·1 */
+function calibStood(st, m) {
+  const u = me(), mv = moveById(st.move);
+  if (!u) return;
+  if (stageCalib(u, mv)) { countdown(st); return; }
+  st.phase = 'probe'; st.probe = { armed: false, peak: 0, peaks: [] };
+  calibSay(st, `좋아요! 이제 ${mv.name}를 천천히 ${STAGE_CALIB.reps}번 해 주세요. 내 각도를 재는 연습이라 공격은 안 돼요`);
+  Voice.say(`좋아요. ${mv.name} 천천히 ${koCount(STAGE_CALIB.reps)}번. 연습이에요`, true);
+  render();
+  calibNag(st, 'probe');
+}
+/** 연습이 끝났어요: 내 기준 각도를 저장하고 다시 선 자세부터 */
+function calibDone(st) {
+  const u = me(), mv = moveById(st.move);
+  if (!u) return;
+  const tilt = calibTilt(st.probe.peaks);
+  u.stage.calib[mv.id] = { tilt, peak: Math.round(median(st.probe.peaks)), at: Date.now() };
+  saveDB();
+  toast(`📐 ${mv.name} 자세를 맞췄어요 · 내 기준 ${tilt}°`);
+  st.phase = 'still'; st.probe = null;
+  if (S.motion) { S.motion.still = null; S.motion.flat = false; } // 안내 문구는 그대로 두고 다시 선 자세를 찾아요
+  calibSay(st, '다시 똑바로 서면 시작해요');
+  Voice.say('좋아요. 다시 똑바로 서면 시작해요', true);
+  render();
+  calibNag(st, 'still');
 }
 function beatLoop() {
   const st = S.set;
   if (!st || st.phase !== 'go') return;
   const mv = moveById(st.move), half = (mv.beat * 1000) / 2;
+  if (S.motion) resetActivity(S.motion);
   setLive('cue', mv.cue[0]); pulseBeat('down'); Voice.beep(440);
   later(() => {
     if (S.set !== st) return;
     setLive('cue', mv.cue[1]); pulseBeat('up'); Voice.beep(660);
-    later(() => { if (S.set !== st) return; repDone(); if (S.set === st && st.phase === 'go') beatLoop(); }, half);
+    later(() => {
+      if (S.set !== st) return;
+      // 폰 센서가 있으면 박자 한 번 동안 폰이 움직였을 때만 공격해요. 센서 값이 없는 기기(컴퓨터)는 확인 없이 해요
+      if (S.motion && S.motion.got && !beatMoved(S.motion.act)) beatMiss(st, mv);
+      else { st.miss = 0; if (S.motion && S.motion.got) st.checked = st.checked !== false; repDone(); }
+      if (S.set === st && st.phase === 'go') beatLoop();
+    }, half);
   }, half);
+}
+/** 박자 한 번 동안 폰이 움직였는지: 흔들림이나 기운 각도 폭 */
+const beatMoved = act => act.shake >= STAGE_MOTION.beatMinShake || (act.hi - act.lo) >= STAGE_MOTION.beatMinTilt;
+function beatMiss(st, mv) {
+  st.miss++; st.misses++;
+  setLive('cue', '움직임 없음'); pulseBeat('down'); Voice.beep(220, 0.2);
+  if (st.miss === STAGE_MOTION.missWarn) { const t = `폰을 ${HOLD_TEXT[mv.hold]} 움직여야 공격이 들어가요`; toast(`📱 ${t}`); Voice.say(t, true); }
+  if (st.miss >= STAGE_MOTION.missStop) {
+    toast('움직임이 없어서 이번 세트를 멈췄어요');
+    const done = st.done; stopSet();
+    const u = me();
+    if (done && u && u.stageRun) monsterTurn(u, false); else { saveDB(); render(); }
+  }
 }
 /* 동작 센서: 가속도 크기에서 평균을 빼고, 아래로(−) 갔다가 위로(+) 튀면 1회로 세요 */
 async function motionAllowed() {
@@ -410,22 +496,107 @@ async function motionAllowed() {
   }
   return true;
 }
-function sensorOn() {
-  const st = S.set, mv = moveById(st.move);
-  const m = S.motion = { mean: 9.8, armed: false, last: 0, got: false };
+/* 폰 움직임 보기: 박자 따라 하기의 움직임 확인과 센서 세기가 같이 써요.
+   - g: 중력 방향(가속도를 부드럽게 한 값). base: 3·2·1 동안 가만히 선 자세의 중력 방향
+   - 주머니 속 폰은 허벅지와 같이 기울어요. 무릎을 올리거나 앉으면 기준에서 40~90° 기울어요(tilt) */
+function motionWatch(st) {
+  const m = S.motion = { got: false, flat: false, still: null, g: null, base: null, baseN: 0, mean: 9.8, ang: 0, act: null, tilt: { armed: false, last: 0 }, bounce: { armed: false, last: 0 } };
+  resetActivity(m);
   m.fn = e => {
     const a = e.accelerationIncludingGravity;
     if (!a || a.x === null || a.x === undefined) return;
+    if (S.set !== st) return;
     m.got = true;
-    const mag = Math.hypot(a.x, a.y, a.z), d = mag - m.mean, t = performance.now();
+    const v = [a.x, a.y, a.z], mag = Math.hypot(a.x, a.y, a.z), t = performance.now();
+    m.g = m.g ? m.g.map((x, i) => x * 0.8 + v[i] * 0.2) : v;
+    const d = mag - m.mean;
     m.mean = m.mean * 0.96 + mag * 0.04;
-    if (!m.armed && d < -mv.thr * 0.5) m.armed = true;
-    else if (m.armed && d > mv.thr && t - m.last > mv.beat * 450) { m.armed = false; m.last = t; pulseBeat('up'); Voice.beep(660); repDone(); }
+    if (st.phase === 'still') { // 자세 맞추기: 폰이 세로로 있고 가만히 선 자세를 기준으로
+      const flat = isFlat(m.g);
+      if (flat !== m.flat) { m.flat = flat; calibSay(st, flat ? '📱 폰이 누워 있어요. 바지 앞주머니에 세로로 넣어 주세요' : '그대로 가만히…'); }
+      if (flat) { m.still = null; return; }
+      m.still = m.still || { anchor: null, since: t, sum: [0, 0, 0], n: 0, from: t };
+      const base = stillStep(m.still, m.g, d, t);
+      if (base) { m.base = base; m.flat = null; calibStood(st, m); }
+      return;
+    }
+    if (st.phase === 'count' && st.how === 'sensor' && moveById(st.move).how === 'tilt' && m.base) return; // 선 자세는 이미 잡았어요
+    if (st.phase === 'count' || !m.base) { // 기준 자세: 준비하는 동안의 평균
+      m.baseN++;
+      m.base = m.base ? m.base.map((x, i) => x + (m.g[i] - x) / m.baseN) : m.g.slice();
+      return;
+    }
+    const mv = moveById(st.move);
+    m.ang = tiltDeg(m.g, m.base);
+    if (st.phase === 'probe') {
+      const peak = probeStep(st.probe, m.ang);
+      if (peak) {
+        st.probe.peaks.push(peak); Voice.beep(660);
+        setLive('cue', `연습 ${st.probe.peaks.length}/${STAGE_CALIB.reps}`);
+        if (st.probe.peaks.length >= STAGE_CALIB.reps) calibDone(st);
+      }
+      return;
+    }
+    m.act.shake = Math.max(m.act.shake, Math.abs(d));
+    m.act.lo = Math.min(m.act.lo, m.ang); m.act.hi = Math.max(m.act.hi, m.ang);
+    if (st.how !== 'sensor' || st.phase !== 'go') return;
+    if (mv.how === 'tilt') {
+      const thr = moveTilt(me(), mv);
+      const n = tiltStep(m.tilt, m.ang, mv, t, thr);
+      if (m.ang < thr * 0.25) m.base = m.base.map((x, i) => x * 0.995 + m.g[i] * 0.005); // 폰이 주머니에서 조금 밀려도 따라가요
+      for (let k = 0; k < n; k++) { pulseBeat('up'); Voice.beep(660); repDone(); }
+    } else if (mv.how === 'bounce') {
+      if (!m.bounce.armed && d < -mv.thr * 0.5) m.bounce.armed = true;
+      else if (m.bounce.armed && d > mv.thr && t - m.bounce.last > mv.beat * 450) { m.bounce.armed = false; m.bounce.last = t; pulseBeat('up'); Voice.beep(660); repDone(); }
+    }
   };
   window.addEventListener('devicemotion', m.fn);
-  later(() => { // 2.5초 동안 센서 값이 하나도 없으면(컴퓨터 등) 박자 따라 하기로 바꿔요
-    if (S.set === st && S.motion === m && !m.got) { sensorOff(); st.how = 'beat'; toast('센서 값이 없어서 박자 따라 하기로 바꿨어요'); voidGhost(me(), '센서 값이 없었어요'); beatLoop(); render(); }
-  }, 2500);
+}
+function resetActivity(m) { m.act = { shake: 0, lo: Infinity, hi: -Infinity }; }
+/** 두 중력 방향 사이 각도(도) */
+function tiltDeg(g, base) {
+  const dot = g[0] * base[0] + g[1] * base[1] + g[2] * base[2];
+  const n = Math.hypot(...g) * Math.hypot(...base);
+  return n ? (Math.acos(Math.max(-1, Math.min(1, dot / n))) * 180) / Math.PI : 0;
+}
+/** 기울기 세기: tilt 도 넘게 기울었다가 tilt × tiltBack 아래로 돌아오면 perLift 번. 너무 빠른 반복(박자의 45% 안)은 안 세요 */
+function tiltStep(s, ang, mv, t, thr = mv.tilt) {
+  if (!s.armed) { if (ang >= thr) s.armed = true; return 0; }
+  if (ang > thr * STAGE_MOTION.tiltBack) return 0;
+  s.armed = false;
+  if (t - s.last < mv.beat * 450) return 0;
+  s.last = t;
+  return mv.perLift || 1;
+}
+/** 폰이 누워 있는지(책상 위·손바닥 위): 화면 방향(z) 중력 비율 */
+const isFlat = g => { const n = Math.hypot(...g); return !!n && Math.abs(g[2]) / n > STAGE_CALIB.flatZ; };
+/** 가만히 선 자세 찾기: stillMs 동안 흔들림·기울기 변화가 작으면 그동안의 평균 방향을 돌려줘요.
+    giveUpMs가 지나면 가만히 못 있어도 지금 평균으로 돌려줘요 */
+function stillStep(s, g, d, t) {
+  if (!s.anchor || Math.abs(d) > STAGE_CALIB.stillShake || tiltDeg(g, s.anchor) > STAGE_CALIB.stillDeg) {
+    if (s.anchor && t - s.from >= STAGE_CALIB.giveUpMs && s.n) return s.sum.map(x => x / s.n);
+    s.anchor = g.slice(); s.since = t; s.sum = [0, 0, 0]; s.n = 0;
+  }
+  s.sum = s.sum.map((x, i) => x + g[i]); s.n++;
+  return t - s.since >= STAGE_CALIB.stillMs ? s.sum.map(x => x / s.n) : null;
+}
+/** 연습 한 번: probeArm 넘게 기울었다가 probeBack 아래로 돌아오면 그동안 가장 큰 각도 */
+function probeStep(p, ang) {
+  if (!p.armed) { if (ang >= STAGE_CALIB.probeArm) { p.armed = true; p.peak = ang; } return 0; }
+  p.peak = Math.max(p.peak, ang);
+  if (ang > STAGE_CALIB.probeBack) return 0;
+  p.armed = false;
+  return p.peak;
+}
+const median = a => { const b = [...a].sort((x, y) => x - y), h = b.length >> 1; return b.length ? (b.length % 2 ? b[h] : (b[h - 1] + b[h]) / 2) : 0; };
+/** 연습 각도들 → 내 기준 각도 */
+const calibTilt = peaks => Math.round(Math.min(STAGE_CALIB.max, Math.max(STAGE_CALIB.min, median(peaks) * STAGE_CALIB.ratio)));
+const stageCalib = (u, mv) => (u && u.stage.calib && u.stage.calib[mv.id]) || null;
+/** 이 동작을 셀 각도: 맞춘 값이 있으면 그 값, 없으면 기본값 */
+const moveTilt = (u, mv) => { const c = stageCalib(u, mv); return c ? c.tilt : mv.tilt; };
+function sensorOn() { // 센서 세기: 움직임 보기는 3·2·1 때 이미 켜 뒀어요
+  const st = S.set;
+  if (!S.motion && st) motionWatch(st);
 }
 function sensorOff() { if (S.motion) { window.removeEventListener('devicemotion', S.motion.fn); S.motion = null; } }
 function stopSet() { clearSetTimers(); sensorOff(); S.set = null; }
@@ -967,7 +1138,7 @@ function towerSeasonCard(u) {
     <ul class="ts-list">
       <li><b>무료</b> 층마다 코인 ${TOWER.floorCoins} (100층까지 ${fmtInt(towerFreeTotal())}) · ${TOWER.blanketsEvery}층마다 구름담요 ${TOWER.blankets} (최대 ${blanketTotal})</li>
       <li><b>치장</b> ${TOWER.cosmetics.map(c => `${c.floor}층 ${c.emoji} ${c.name}${T.items.includes(c.id) ? ' ✓' : ''}`).join(' · ')}</li>
-      <li class="pass"><b>시즌 패스</b> 탑 코인 +${fmtInt(passTotal)} → 100층까지 코인 ${fmtInt(target)}<br>
+      <li class="pass"><b>시즌 패스</b> 한 층에 코인 약 +${fmtInt(towerPassSum(0, 1))} · 100층을 다 오르면 모두 +${fmtInt(passTotal)} (무료와 합쳐 ${fmtInt(target)})<br>
         <span class="small">이번 시즌 한정 ${lim.items.length}개(${lim.items.map(x => x.item.name).join(', ')})를 1주 뒤 코인으로 모두 사는 값 ${fmtInt(lim.cost)}코인의 ${Math.round(TOWER.passShare * 100)}%예요</span></li>
     </ul>
     ${pass ? (pending ? `<button class="btn btn-primary btn-block" data-action="tower-pass-claim">밀린 패스 코인 ${fmtInt(pending)} 받기</button>`
@@ -1012,8 +1183,8 @@ function openStage(id) {
   const opt = (k, v, title, desc) => `<button class="opt${p[k] === v ? ' on' : ''}" data-action="stage-pref" data-k="${k}" data-v="${v}" data-id="${st.id}" aria-pressed="${p[k] === v}"><b>${title}</b><span>${desc}</span></button>`;
   const prefs = st.world === 'in'
     ? `<p class="opt-title">세는 방법</p><div class="opt-list">
-        ${opt('inCount', 'beat', '🎵 화면 박자 따라 하기 (기본)', '박자 소리에 맞춰 하면 한 번마다 공격해요')}
-        ${opt('inCount', 'sensor', '📱 동작 센서로 자동 세기', '폰을 손에 들거나 주머니에 넣고 해요. 휴대폰에서만 돼요')}
+        ${opt('inCount', 'beat', '🎵 화면 박자 따라 하기 (기본)', '박자에 맞춰 하면 한 번마다 공격해요. 폰을 주머니에 넣거나 손에 쥐고 해요 — 폰이 안 움직이면 빗나가요')}
+        ${opt('inCount', 'sensor', '📱 동작 센서로 자동 세기', '동작마다 정한 곳(앞주머니·손)에 폰을 두면 저절로 세요. 앞주머니 동작은 처음 한 번 자세를 맞춰요. 휴대폰에서만 돼요')}
       </div>`
     : `<p class="opt-title">공격 방식</p><div class="opt-list">
         ${Object.entries(STAGE_OUT.modes).map(([k, m]) => opt('outMode', k, `${m.emoji} ${m.name}${k === 'voice' ? ' (기본)' : ''}`, m.desc)).join('')}
@@ -1114,10 +1285,12 @@ function runButtons(r) {
 function indoorRunHTML(u, r, st) {
   const m = st.monsters[r.mi], mon = monById(m.id), set = S.set;
   const panel = set ? (() => {
-    const mv = moveById(set.move);
+    const mv = moveById(set.move), calibing = set.phase === 'still' || set.phase === 'probe';
     return `<div class="set-panel">
-      <div class="beat-ring" data-live-beat><span data-live="cue">${set.phase === 'count' ? set.n || '준비' : mv.cue[0]}</span></div>
-      <p class="set-count"><b class="num" data-live="reps">${set.done}</b> / <span class="num">${set.target}</span> <span class="small muted">${mv.emoji} ${mv.name} · ${set.how === 'sensor' ? '센서로 세는 중' : '박자 따라 하기'}</span></p>
+      <div class="beat-ring${calibing ? ' calib' : ''}" data-live-beat><span data-live="cue">${set.phase === 'still' ? '🧍' : set.phase === 'probe' ? `연습 ${set.probe.peaks.length}/${STAGE_CALIB.reps}` : set.phase === 'count' ? set.n || '준비' : set.how === 'sensor' ? '움직여요!' : mv.cue[0]}</span></div>
+      ${calibing ? `<p class="calib-step"><b>📐 ${set.phase === 'still' ? '지금 자세 알아보는 중' : '내 각도 재는 중'}</b><span data-live="calib" aria-live="polite">${set.say}</span></p>` : ''}
+      <p class="set-count"><b class="num" data-live="reps">${set.done}</b> / <span class="num">${set.target}</span> <span class="small muted">${mv.emoji} ${mv.name} · ${set.how === 'sensor' ? `센서로 세는 중${mv.how === 'tilt' && stageCalib(me(), mv) ? ` · 내 기준 ${moveTilt(me(), mv)}°` : ''}` : set.checked === false ? '박자 따라 하기 (움직임 확인 안 됨)' : '박자 따라 하기 · 폰 움직임 확인'}</span></p>
+      <p class="hold-tip">📱 폰은 <b>${HOLD_TEXT[mv.hold]}</b> 해요</p>
       <p class="small muted">${mv.tip}</p>
       <button class="btn btn-ghost btn-block" data-action="stage-set-end">이번 세트 그만하기</button>
     </div>`;
@@ -1126,12 +1299,14 @@ function indoorRunHTML(u, r, st) {
         <button class="${r.count === 'beat' ? 'on' : ''}" data-action="stage-count" data-v="beat" aria-pressed="${r.count === 'beat'}">🎵 박자</button>
         <button class="${r.count === 'sensor' ? 'on' : ''}" data-action="stage-count" data-v="sensor" aria-pressed="${r.count === 'sensor'}">📱 센서</button>
       </div>`}</div>
+    ${r.count === 'sensor' ? `<p class="calib-note small muted">📐 앞주머니 동작은 시작할 때 선 자세를 알아보고, 처음 한 번은 연습 ${STAGE_CALIB.reps}번으로 내 각도를 재요.${Object.keys(u.stage.calib).length ? ' <button class="btn-link" data-action="stage-calib-reset">자세 다시 맞추기</button>' : ''}</p>` : ''}
     <div class="move-grid">${STAGE_MOVES.map(mv => {
       const weak = mon.weak === mv.id;
       return `<button class="move-card${weak ? ' weak' : ''}" data-action="stage-move" data-move="${mv.id}"${r.pausedAt || (r.rest && ghostLocked(r)) ? ' disabled' : ''}>
         <span class="mv-emoji" aria-hidden="true">${mv.emoji}</span><b>${mv.name}</b>
         <span>${mv.set}회 · 1회 ${repDamage(mv.id, mon.id)}</span>
-        ${weak ? '<span class="weak-tag">약점 ×1.5</span>' : ''}${r.count === 'sensor' && !mv.sensor ? '<span class="mv-note">박자로 해요</span>' : ''}
+        <span class="mv-hold">${HOLD_SHORT[mv.hold]}</span>
+        ${weak ? '<span class="weak-tag">약점 ×1.5</span>' : ''}${r.count === 'sensor' && !mv.sensor ? '<span class="mv-note">박자로 해요</span>' : r.count === 'sensor' && mv.how === 'tilt' && !stageCalib(u, mv) ? '<span class="mv-note">📐 처음 한 번 자세 맞추기</span>' : ''}
       </button>`;
     }).join('')}</div>
     ${ghostLocked(r) ? '' : `<label class="switch-row rest-auto"><span><b>세트가 끝나면 자동으로 쉬기</b><span class="small muted">${fmtRest(u.stage.prefs.restSec)} · 쉬는 시간은 휴식 중에 바꿀 수 있어요</span></span><input type="checkbox" class="switch" data-change="stage-rest-auto"${u.stage.prefs.restAuto ? ' checked' : ''}></label>`}`;
@@ -1237,6 +1412,7 @@ Object.assign(featureActions, {
     launchRun(u, st);
   },
   'stage-move': el => startSet(el.dataset.move),
+  'stage-calib-reset': () => { const u = me(); u.stage.calib = {}; saveDB(); render(); toast('📐 다음 세트에서 자세를 다시 맞춰요'); },
   'tower-pass-claim': () => { const u = me(), n = claimTowerPass(u); if (n) afterGain(`시즌 패스 탑 코인 ${fmtInt(n)}을(를) 받았어요`); },
   'stage-set-end': () => { const done = S.set ? S.set.done : 0; stopSet(); if (done) monsterTurn(me(), false); else { saveDB(); render(); } },
   'stage-count': el => { const u = me(); if (ghostLocked(u.stageRun)) return; u.stageRun.count = el.dataset.v; u.stage.prefs.inCount = el.dataset.v; saveDB(); render(); },

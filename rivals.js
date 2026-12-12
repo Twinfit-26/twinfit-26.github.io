@@ -3,7 +3,7 @@
    친구가 접속하지 않아도 친구가 '남긴 기록'과 겨뤄요. 지금은 봇 친구(FRIEND_BOTS)로 미리 보여줘요.
    - 46 기록 도전장: 내 기록을 친구에게 보내 "이 기록 깨 봐". 받은 사람은 3일 안에 넘기면 성공 (한 번 3일 연장)
    - 47 탑 친구 마커: 꿈의 탑에 친구가 이번 시즌 오른 층 표시 (실내·야외 중 높은 쪽), 지나가면 알림
-   - 48 개인 최고 기록판: 내 최고 기록을 친구와 나란히 (인증 ✔ / 인증 없음 ⚠, 항목별로 끄기)
+   - 48 친구 기록 비교판 (예전 이름 '개인 최고 기록판', QA 2026-12-12에 이름 바꿈): 내 최고 기록을 친구와 나란히 (인증 ✔ / 인증 없음 ⚠, 항목별로 끄기)
    - 49 스테이지 고스트: 친구 고양이 그림자와 같은 스테이지. 공식 도전(같은 환경·일시정지 불가) / 연습
           두 번째 기준은 실내 = 소모 칼로리, 야외 = GPS로 잰 실제 이동 거리 (2026-12-12 결정)
    보상은 치장만: 누적 칭호(RIVAL.titles) + 친구별 추월 배지. 숫자는 catalog.js 의 RIVAL 에 있어요.
@@ -579,7 +579,7 @@ function boardCard(u) {
   const toggles = Object.entries(RIVAL_GROUPS).map(([g, gname]) => `<p class="small" style="margin:10px 0 4px"><b>${gname}</b></p><div class="chips">${RIVAL_ALL.filter(r => r.group === g).map(r =>
     `<button class="chip${rivalShown(u, r.key) ? ' on' : ''}" data-action="rival-hide" data-key="${r.key}" aria-pressed="${rivalShown(u, r.key)}">${r.name}</button>`).join('')}</div>`).join('');
   return `<section class="card rv-board">
-    <div class="card-head"><h3>🏅 개인 최고 기록판</h3></div>
+    <div class="card-head"><h3>🏅 친구 기록 비교판</h3><span class="small muted">내 최고 기록 ↔ 친구</span></div>
     ${bots.length ? `<div class="chips fr-chips">${bots.map(b => `<button class="chip${pick && pick.id === b.id ? ' on' : ''}" data-action="rival-vs" data-id="${b.id}">${b.nick}</button>`).join('')}</div>` : '<p class="small muted">친구를 맺으면 기록을 나란히 비교해요.</p>'}
     <table class="rv-table"><thead><tr><th></th><td>나</td>${pick ? `<td>${pick.nick}</td>` : ''}</tr></thead>${rows}</table>
     <p class="small muted">✔ 앱이 직접 셌거나(스테이지·센서·GPS) 사진으로 인증한 기록 · ⚠ 인증 없는 타이머 운동이 들어간 기록이에요. 기록을 빼지는 않고, 판단은 친구가 해요. BMI·식단·체중은 기록판에 나오지 않아요.</p>

@@ -40,19 +40,20 @@ function viewLocked(u, view) { const id = VIEW_LOCK[view]; return id && !isOpen(
 
 /* ---------------------------------------------------------
    G2. 안내 내용 (헬냥이 대사는 [임시])
+   guide: { id, tab: 안내서 묶음(GUIDE_GROUPS: basic·home·exercise·together·dream), name, emoji, view, unlock?, must?, when?, steps }
    step: { sel: 짚을 곳(문자열 또는 후보 배열, 없으면 가운데), say: 헬냥이 말,
            do: true 면 짚은 곳을 직접 눌러야 넘어가요, view: 그 단계가 있는 화면(말하기 단계는 그 화면으로 데려가요),
            skipIf(u): 참이면 건너뛰어요, enter(): 시작할 때 화면 상태를 맞춰요 }
    --------------------------------------------------------- */
 const GUIDES = [
-  { id: 'first', name: '첫 안내', emoji: '🐾', view: 'home', must: true, steps: [
+  { id: 'first', tab: 'basic', name: '첫 안내', emoji: '🐾', view: 'home', must: true, steps: [
     { view: 'home', sel: '.room-card', say: '안녕하다냥! 나는 헬냥이다냥. 여기는 내 방이다냥. 네 체중이 목표에 가까워질수록 나도 같이 변한다냥!' },
     { view: 'home', sel: '.fs-btn', skipIf: () => !showFsButton(), say: '화면이 좁게 느껴지면 내 얼굴 옆 이 버튼을 눌러 보라냥. 주소창이 사라지고 화면을 넓게 쓸 수 있다냥! 설정에서 켜 두면 다음에도 그렇게 열린다냥.' },
     { view: 'home', sel: '.today-card [data-action="check-in"]', do: true, skipIf: u => attendedToday(u), say: '매일 출석 도장부터 찍자냥. 반짝이는 출석 줄을 눌러 보라냥!' },
     { view: 'home', sel: '.today-card', say: '여기가 오늘 할 일이다냥. 출석·운동·물·퀘스트를 하나씩 끝내면 ✓가 붙는다냥. 빨간 점은 받을 보상이 있다는 뜻이다냥!' },
     { view: 'home', sel: '#tabbar [data-nav="together"]', say: '친구·리그·레이드는 아래 \'함께\' 탭에 모인다냥. 처음엔 🔒 잠겨 있지만 레벨이 오르면 하나씩 열리고, 열릴 때마다 내가 알려 주겠다냥!' },
     { sel: '#tabbar [data-nav="exercise"]', do: true, say: '이제 운동하러 가 보자냥. 아래 \'운동\' 탭을 눌러 보라냥!' },
-    { view: 'exercise', sel: '.ex-grid', say: '운동 카드를 누르면 타이머가 시작된다냥. 태운 칼로리만큼 코인, 1분마다 경험치 10을 받는다냥. 경험치가 쌓여 레벨이 오르면 새 기능이 열린다냥!' },
+    { view: 'exercise', sel: '.ex-grid', say: '운동은 두 가지다냥. 개인 운동 카드를 누르면 타이머가 시작되고, 태운 칼로리만큼 코인과 경험치를 받는다냥. 아래 스테이지 모드는 레벨이 오르면 열리는 몬스터 전투 게임이다냥!' },
     { sel: '#tabbar [data-nav="record"]', do: true, say: '먹은 것과 마신 물도 기록할 수 있다냥. \'기록\' 탭을 눌러 보라냥!' },
     { view: 'record', sel: '[data-action="water"][data-d="1"]', do: true, say: '물 한 잔 마셨으면 이걸 눌러 보라냥. 네가 마시면 나도 같이 마신다냥 💧' },
     { view: 'record', sel: '.date-bar', say: '‹ › 를 누르면 지난날 기록도 볼 수 있다냥. 지난날은 보기만 되고, 기록은 오늘 것만 남길 수 있다냥!' },
@@ -64,24 +65,24 @@ const GUIDES = [
     { view: 'home', say: '기본은 여기까지다냥! 레벨이 오를 때마다 새 기능을 하나씩 알려 주겠다냥. 다시 보고 싶으면 내 얼굴을 눌러서 › 헬냥이 안내서에서 골라 보라냥.' },
   ] },
   // 상점은 UI 개선 3단계부터 꿈 탭의 '상점' 칸이에요: when 이 참일 때(상점 칸을 볼 때)만 저절로 떠요
-  { id: 'shop', name: '상점과 재화', emoji: '🛍️', view: 'dream', when: () => state.dreamTab === 'shop', steps: [
+  { id: 'shop', tab: 'dream', name: '상점과 재화', emoji: '🛍️', view: 'dream', when: () => state.dreamTab === 'shop', steps: [
     { view: 'dream', sel: '.wallet', enter: () => { state.dreamTab = 'shop'; state.shopTab = 'coin'; }, say: '재화는 세 가지다냥. 코인은 운동으로, 구름담요는 퀘스트·광고·결제로, 꿈조각은 뽑기에서 겹친 꿈으로 모인다냥. 헷갈리면 위쪽 재화를 하나씩 눌러 보라냥, 어디서 얻고 어디에 쓰는지 알려 주고 상점으로 바로 데려다준다냥!' },
     { view: 'dream', sel: '.shop-seg', say: '냥냥 스토어에선 코인으로 내 방에 둘 물건을 산다냥. 물건을 놓으면 손님이 놀러 오기도 한다냥!' },
     { view: 'dream', sel: '[data-action="set-tab"][data-key="shopTab"][data-tab="pass"]', do: true, say: '\'패스\' 칸을 눌러 보라냥!' },
     { view: 'dream', say: '월정액은 한 달 동안 매일 구름담요를 주고, 시즌 패스는 운동 코인 1.2배와 시즌 한정 치장을 준다냥. 지금은 프로토타입이라 결제는 흉내만 낸다냥.' },
   ] },
-  { id: 'together', name: '함께 탭', emoji: '🤝', unlock: 'friends', view: 'together', steps: [
+  { id: 'together', tab: 'together', name: '함께 탭', emoji: '🤝', unlock: 'friends', view: 'together', steps: [
     { view: 'together', sel: ['.tg-sum', '.tg-card'], say: '함께 탭이 열렸다냥! 리그 순위, 레이드 보스 체력, 친구 새 소식을 여기서 한눈에 본다냥.' },
     { view: 'together', sel: '.tg-card', say: '친구·주간 리그·협동 레이드는 여기서 들어간다냥. 🔒 칸은 레벨이 더 오르면 열린다냥. 친구 소식이 오면 탭에 초록 숫자가 뜬다냥!' },
   ] },
-  { id: 'walk', name: '산책·손님 도감', emoji: '🐾', unlock: 'walk', view: 'walk', steps: [
+  { id: 'walk', tab: 'home', name: '산책·손님 도감', emoji: '🐾', unlock: 'walk', view: 'walk', steps: [
     { view: 'walk', sel: '.walk-card', say: '산책이 열렸다냥! 하루에 운동을 20분 하면 나를 산책 보낼 수 있다냥.' },
     { view: 'walk', sel: ['.walk-opts', '.walk-card'], say: '오래 걸을수록 좋은 기념품을 가져올 확률이 높다냥. 다녀오면 짧은 이야기도 들려주겠다냥.' },
     { sel: '#tabbar [data-nav="home"]', do: true, say: '손님 도감도 보여 주겠다냥. \'홈\' 탭을 눌러 보라냥!' },
     { view: 'home', sel: '.room-card [data-nav="dex"]', say: '내 방 물건에 따라 날마다 다른 손님이 놀러 오고, 방 아래 \'도감\'에 모인다냥. 다 채워 보자냥!' },
   ] },
-  { id: 'stage', name: '스테이지', emoji: '⚔️', unlock: 'stage', view: 'stage', steps: [
-    { view: 'stage', sel: '.seg', enter: () => { state.stageWorld = 'in'; state.stageMode = 'adv'; }, say: '스테이지가 열렸다냥! 운동으로 악몽 몬스터와 싸운다냥. 실내는 제자리 운동, 야외는 걷기·달리기다냥.' },
+  { id: 'stage', tab: 'exercise', name: '스테이지', emoji: '⚔️', unlock: 'stage', view: 'stage', steps: [
+    { view: 'stage', sel: '.seg', enter: () => { state.stageWorld = 'in'; state.stageMode = 'adv'; }, say: '스테이지가 열렸다냥! 운동으로 악몽 몬스터와 싸운다냥. 실내는 제자리 운동인데, 폰을 주머니에 넣거나 손에 쥐고 움직여야 공격이 들어간다냥. 센서로 셀 때는 처음에 똑바로 서서 자세를 맞춘다냥. 야외는 걷기·달리기다냥.' },
     { view: 'stage', sel: '[data-action="set-tab"][data-key="stageWorld"][data-tab="out"]', do: true, say: '\'야외\'를 눌러 보라냥!' },
     { view: 'stage', sel: '.stage-world-desc', say: '야외에선 소리 안내에 맞춰 걷거나 달리면 공격이 들어간다냥.' },
     { view: 'stage', sel: '[data-action="set-tab"][data-key="stageWorld"][data-tab="in"]', do: true, say: '다시 \'실내\'로 돌아오라냥.' },
@@ -89,34 +90,35 @@ const GUIDES = [
     { view: 'stage', sel: '[data-action="set-tab"][data-key="stageMode"][data-tab="daily"]', do: true, say: '\'오늘\' 칸도 눌러 보라냥.' },
     { view: 'stage', sel: ['.daily-card', '.seg'], say: '오늘의 스테이지는 하루 한 번 코인을 더 준다냥. 세트 사이에 쉬는 동안엔 몬스터도 기다려 준다냥!' },
   ] },
-  { id: 'friends', name: '친구', emoji: '💌', unlock: 'friends', view: 'friends', steps: [
+  { id: 'friends', tab: 'together', name: '친구', emoji: '💌', unlock: 'friends', view: 'friends', steps: [
     { view: 'friends', sel: '.seg', enter: () => { state.friendTab = 'list'; }, say: '친구가 열렸다냥! 친구 고양이를 쓰다듬거나 응원하고, 방에 놀러 갈 수 있다냥.' },
-    { view: 'friends', sel: '[data-action="set-tab"][data-key="friendTab"][data-tab="add"]', do: true, say: '\'찾기·초대\'를 눌러 보라냥.' },
-    { view: 'friends', sel: ['.fr-code', '.seg'], say: '이게 네 친구 코드다냥. 코드나 닉네임으로 친구를 맺고, 초대해서 가입하면 둘 다 구름담요를 받는다냥.' },
+    { view: 'friends', sel: '[data-action="set-tab"][data-key="friendTab"][data-tab="add"]', do: true, say: '친구 목록 위 \'＋ 친구 추가\'를 눌러 보라냥.' },
+    { view: 'friends', sel: ['.fr-code', '.fr-back'], say: '이게 네 친구 코드다냥. 코드나 닉네임으로 친구를 맺고, 초대해서 가입하면 둘 다 구름담요를 받는다냥.' },
+    { view: 'friends', sel: '.fr-back', do: true, say: '\'‹ 친구 목록으로\'를 눌러 돌아오라냥.' },
     { view: 'friends', sel: '[data-action="set-tab"][data-key="friendTab"][data-tab="together"]', do: true, say: '\'함께 하기\'도 눌러 보라냥.' },
     { view: 'friends', say: '여기선 친구 퀘스트, 1:1 대결, 친구 순위표를 한다냥. BMI·식단·체중은 친구에게 절대 안 보인다냥. 지금은 봇 친구와 미리 해 볼 수 있다냥.' },
   ] },
-  { id: 'league', name: '주간 리그', emoji: '🏆', unlock: 'league', view: 'league', steps: [
+  { id: 'league', tab: 'together', name: '주간 리그', emoji: '🏆', unlock: 'league', view: 'league', steps: [
     { view: 'league', sel: '.lg-sums', say: '주간 리그가 열렸다냥! 하드 리그는 운동량 그대로, 노말 리그는 각자 목표를 얼마나 채웠는지로 겨룬다냥.' },
     { view: 'league', sel: '[data-action="set-tab"][data-key="leagueTab"][data-tab="normal"]', do: true, say: '\'노말\' 리그를 눌러 보라냥.' },
     { view: 'league', sel: ['.lg-list', '.lg-sums'], say: '15명 중 위 3명은 승급, 아래 3명은 강등이다냥. 월요일에 정산하고 순위만큼 코인을 준다냥.' },
   ] },
-  { id: 'tower', name: '꿈의 탑', emoji: '🗼', unlock: 'tower', view: 'stage', steps: [
+  { id: 'tower', tab: 'exercise', name: '꿈의 탑', emoji: '🗼', unlock: 'tower', view: 'stage', steps: [
     { view: 'stage', sel: '[data-action="set-tab"][data-key="stageMode"][data-tab="tower"]', do: true, say: '꿈의 탑이 열렸다냥! \'꿈의 탑\'을 눌러 보라냥.' },
     { view: 'stage', sel: ['.tower-card', '.seg'], say: '시즌(2달)마다 100층이 새로 열린다냥. 10층마다 보스가 있고 구름담요를 준다냥.' },
     { view: 'stage', sel: ['.tower', '.tower-card'], say: '매일 조금씩 오르는 게 목표다냥. 친구 고양이가 오른 층도 여기 보인다냥!' },
   ] },
-  { id: 'rival', name: '친구 기록 경쟁', emoji: '📜', unlock: 'rival', view: 'friends', steps: [
+  { id: 'rival', tab: 'together', name: '친구 기록 경쟁', emoji: '📜', unlock: 'rival', view: 'friends', steps: [
     { view: 'friends', sel: '[data-action="set-tab"][data-key="friendTab"][data-tab="rival"]', do: true, say: '친구 기록 경쟁이 열렸다냥! \'기록 경쟁\'을 눌러 보라냥.' },
     { view: 'friends', sel: ['.rv-challenge', '.seg'], say: '내 기록으로 친구에게 도전장을 보낼 수 있다냥. 받은 친구는 3일 안에 그 기록을 넘기면 이긴다냥.' },
-    { view: 'friends', sel: ['.rv-board', '.seg'], say: '최고 기록판에선 내 기록과 친구 기록을 나란히 본다냥. ✔는 앱이 직접 센 기록이다냥.' },
+    { view: 'friends', sel: ['.rv-board', '.seg'], say: '기록 비교판에선 내 최고 기록과 친구 기록을 나란히 본다냥. ✔는 앱이 직접 센 기록이다냥.' },
     { view: 'friends', say: '스테이지에선 친구 고양이 그림자와 겨루는 고스트 대결도 할 수 있다냥. 보상은 칭호와 배지다냥!' },
   ] },
-  { id: 'exchange', name: '교환소', emoji: '🔁', unlock: 'exchange', view: 'dream', steps: [
+  { id: 'exchange', tab: 'dream', name: '교환소', emoji: '🔁', unlock: 'exchange', view: 'dream', steps: [
     { view: 'dream', sel: '[data-action="set-tab"][data-key="dreamTab"][data-tab="exchange"]', do: true, say: '교환소가 열렸다냥! \'교환소\'를 눌러 보라냥.' },
     { view: 'dream', sel: ['.ex-list', '.seg'], say: '뽑기에서 겹친 꿈으로 모은 꿈조각이나 코인으로 원하는 꿈을 바꿀 수 있다냥. 한정 꿈은 나오고 1주가 지나야 여기 들어온다냥.' },
   ] },
-  { id: 'raid', name: '협동 레이드·그룹', emoji: '🐳', unlock: 'raid', view: 'raid', steps: [
+  { id: 'raid', tab: 'together', name: '협동 레이드·그룹', emoji: '🐳', unlock: 'raid', view: 'raid', steps: [
     { view: 'raid', sel: '.seg', enter: () => { state.raidTab = 'party'; }, say: '협동 레이드가 열렸다냥! 친구 파티(2~4명)나 그룹(최대 30명)이 함께 일주일에 보스 한 마리를 잡는다냥.' },
     { view: 'raid', sel: ['.raid-pickers', '.seg'], say: '운동한 만큼 보스에게 데미지가 들어간다냥. 아무도 운동 안 한 날엔 보스가 조금 회복하지만, 휴식일은 괜찮다냥!' },
     { view: 'raid', sel: '[data-action="set-tab"][data-key="raidTab"][data-tab="group"]', do: true, say: '\'그룹\'도 눌러 보라냥.' },
@@ -237,10 +239,11 @@ function endGuide(done) {
   if (got.length) {
     openModal(`<div class="modal-art">${guideTitleOf(u) ? guideTitleOf(u).badge : '🎉'}</div><h3>${g.emoji} ${g.name} 끝!</h3>
       <p>헬냥이가 선물을 준비했다냥.</p><ul class="got-list">${got.map(x => `<li>${x}</li>`).join('')}</ul>
+      <p class="small muted guide-again">${GUIDE_AGAIN}</p>
       <div class="modal-actions"><button class="btn btn-primary" data-action="${g.id === 'first' ? 'guide-after-first' : 'close-modal'}">좋아요</button></div>`);
   } else if (g.id === 'first') afterFirstGuide();
-  else if (done) toast(`${g.emoji} ${g.name} 안내를 마쳤어요`);
-  else toast('안내는 설정 › 헬냥이 안내서에서 다시 볼 수 있어요');
+  else if (done) toast(`${g.emoji} ${g.name} 안내를 마쳤어요. 내 얼굴 › 헬냥이 안내서에서 다시 볼 수 있어요`);
+  else toast('안내는 내 얼굴 › 헬냥이 안내서에서 다시 볼 수 있어요');
 }
 function afterFirstGuide() {
   const u = me();
@@ -439,14 +442,21 @@ function guideCard(u) {
     <div class="card-head"><h3>${GUIDE_BOOK.emoji} 헬냥이 안내서</h3><span class="small muted num">${n} / ${GUIDES.length}</span></div>
     <p class="small muted" style="margin:-4px 0 10px">레벨이 오르면 새 기능이 열리고 헬냥이가 알려 줘요. 여기서 골라 다시 볼 수 있어요.${t ? ` 지금 칭호: <b>${t.badge} ${t.name}</b>` : ''}</p>
     <div class="guide-titles">${GUIDE_TITLES.map(x => `<span class="gt${u.guide.titles.includes(x.name) ? ' got' : ''}">${u.guide.titles.includes(x.name) ? x.badge : '🔒'} ${x.name}</span>`).join('')}<span class="gt${u.guide.book ? ' got' : ''}">${u.guide.book ? GUIDE_BOOK.emoji : '🔒'} ${GUIDE_BOOK.name}</span></div>
-    <ul class="list guide-list">${GUIDES.map(g => {
-      const open = guideOpen(u, g), done = guideDone(u, g.id), skipped = u.guide.skipped[g.id] != null;
-      return `<li><span class="li-icon" aria-hidden="true">${open ? g.emoji : '🔒'}</span><span class="li-main"><span class="li-title">${g.name}</span>
-        <span class="li-sub">${!open ? lockText(g.unlock) : done ? '✔ 끝냄' : skipped ? '건너뜀 · 다시 보면 칭호에 들어가요' : '아직 안 봤어요'}</span></span>
-        ${open ? `<button class="btn btn-ghost btn-sm" data-action="guide-replay" data-id="${g.id}">${done ? '다시 보기' : '보기'}</button>` : ''}</li>`;
-    }).join('')}</ul>
+    ${GUIDE_GROUPS.map(([tab, label]) => {
+      const list = GUIDES.filter(g => g.tab === tab);
+      if (!list.length) return '';
+      return `<h4 class="guide-group">${label}</h4><ul class="list guide-list">${list.map(g => {
+        const open = guideOpen(u, g), done = guideDone(u, g.id), skipped = u.guide.skipped[g.id] != null;
+        return `<li><span class="li-icon" aria-hidden="true">${open ? g.emoji : '🔒'}</span><span class="li-main"><span class="li-title">${g.name}</span>
+          <span class="li-sub">${!open ? lockText(g.unlock) : done ? '✔ 끝냄' : skipped ? '건너뜀 · 다시 보면 칭호에 들어가요' : '아직 안 봤어요'}</span></span>
+          ${open ? `<button class="btn btn-ghost btn-sm" data-action="guide-replay" data-id="${g.id}">${done ? '다시 보기' : '보기'}</button>` : ''}</li>`;
+      }).join('')}</ul>`;
+    }).join('')}
   </section>`;
 }
+/* 안내서 묶음: 하단 탭 순서대로 (QA 2026-12-12: 안내가 많아서 한 줄로 늘어놓으면 찾기 어려워요. 함께·친구는 같은 묶음) */
+const GUIDE_GROUPS = [['basic', '🐾 처음 시작'], ['home', '🏠 홈'], ['exercise', '🏃 운동'], ['together', '🤝 함께 (친구·리그·레이드)'], ['dream', '🌙 꿈 (뽑기·상점·교환소)']];
+const GUIDE_AGAIN = '📖 지금 본 안내는 내 얼굴 › 헬냥이 안내서에서 언제든 다시 볼 수 있어요.';
 
 /* ---------------------------------------------------------
    G6. 버튼 동작

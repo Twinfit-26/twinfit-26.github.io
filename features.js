@@ -1772,7 +1772,8 @@ function roomEditBar(u) {
   const owned = ITEMS.filter(it => it.slot && (u.inventory[it.id] || 0) > 0);
   if (!owned.length) return '';
   if (!state.roomEdit) return `<div class="room-tools">${roomDexBtn(u)}<button class="btn btn-ghost btn-sm" data-action="room-edit">🪑 배치 바꾸기</button></div>`;
-  return `<div class="room-tools editing"><span class="small muted">물건을 끌어서 옮겨요</span>
+  // QA 2026-12-12: 손님·친구 고양이·모빌·트로피처럼 저절로 생기는 것은 왜 안 움직이는지 몰랐어요 → 점선 테두리만 옮길 수 있다고 알려요
+  return `<div class="room-tools editing"><span class="small muted">점선 테두리 물건만 끌어서 옮겨요 (손님·모빌·트로피는 제자리)</span>
     <button class="btn btn-ghost btn-sm" data-action="room-reset"${Object.keys(u.roomPos).length ? '' : ' disabled'}>처음 자리로</button>
     <button class="btn btn-primary btn-sm" data-action="room-done">다 됐어요</button></div>`;
 }
@@ -2726,7 +2727,8 @@ function viewFriends(u) {
   const body = tab === 'together' ? friendsTogetherHTML(u) : tab === 'rival' ? (rivalOpen ? friendsRivalHTML(u) : lockedCard('rival')) : tab === 'add' ? friendsAddHTML(u) : friendsListHTML(u);
   const due = rivalOpen ? Object.keys(syncRivals(u).inbox).length : 0;
   return `${subHead('친구', '같이 운동하면 헬냥이도 신나요', 'together')}
-  ${segTabs('friendTab', [['list', `친구 ${F.list.length}`], ['together', '함께 하기'], ['rival', rivalOpen ? `기록 경쟁${due ? ` ${due}` : ''}` : '🔒 기록 경쟁'], ['add', '찾기·초대']], tab)}
+  ${tab === 'add' ? '<button class="btn btn-ghost btn-sm fr-back" data-action="set-tab" data-key="friendTab" data-tab="list">‹ 친구 목록으로</button>'
+    : segTabs('friendTab', [['list', `친구 ${F.list.length}`], ['together', '함께 하기'], ['rival', rivalOpen ? `기록 경쟁${due ? ` ${due}` : ''}` : '🔒 기록 경쟁']], tab)}
   ${body}
   ${protoNote('지금은 봇 친구와 함께하는 미리 보기예요.')}
   ${protoNote('진짜 친구는 서버가 생기면 맺을 수 있어요. 횟수·보상 숫자는 임시값이에요.', true)}`;
@@ -2753,12 +2755,14 @@ function friendsListHTML(u) {
   }).join('')}</ul>`
     : `<p class="empty">아직 친구가 없어요.</p><button class="btn btn-secondary btn-block" data-action="set-tab" data-key="friendTab" data-tab="add">친구 찾으러 가기</button>`;
   const feed = friendFeed(u);
-  return `${inbox}
-  <section class="card">
-    <div class="card-head"><h3>내 친구</h3><span class="small muted num">${F.list.length} / ${FRIEND.max}</span></div>
+  // QA 2026-12-12: 다른 앱처럼 친구 목록을 맨 위에, 친구 찾기·초대는 목록 머리의 '친구 추가' 버튼으로
+  return `<section class="card">
+    <div class="card-head"><h3>내 친구 <span class="small muted num">${F.list.length} / ${FRIEND.max}</span></h3>
+      <button class="btn btn-secondary btn-sm" data-action="set-tab" data-key="friendTab" data-tab="add">＋ 친구 추가</button></div>
     ${list}
     <p class="small muted fr-left">오늘 남은 횟수: 쓰다듬기·응원 ${FRIEND.sendPerDay - sentCount(F)} · 깨우기 ${FRIEND.nudgePerDay - F.sent.nudge.length} · 선물 ${FRIEND.giftPerDay - F.sent.gift.length}</p>
   </section>
+  ${inbox}
   <section class="card">
     <div class="card-head"><h3>친구 소식</h3><span class="small muted">어제·오늘</span></div>
     ${feed.length ? `<ul class="walk-log">${feed.map(x => `<li><span class="wl-emoji" aria-hidden="true">${x.emoji}</span><div><span class="li-sub">${fmtDateTime(x.t)}</span><p>${x.text}</p></div></li>`).join('')}</ul>`
