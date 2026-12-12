@@ -32,7 +32,10 @@ function normalizeRest(u) {
     prompted: false,   // 첫 안내 끝에서 휴식일 고르기를 보여줬는지
   }, u.rest || {});
   if (u.attend) u.attend.rested = u.attend.rested || []; // 앱을 안 열었지만 휴식일이라 연속 출석이 이어진 날
-  // 오래된 기록은 정리해요 (8주 넘은 것)
+}
+/** 오래된 기록 정리 (8주 넘은 것). 날짜를 쓰니 저장소를 읽는 중(normalize)이 아니라 syncDay 에서 불러요 */
+function pruneRest(u) {
+  if (!u.rest) return;
   const cut = addDays(dayKey(), -56);
   Object.keys(u.rest.asked).forEach(k => { if (k < cut) delete u.rest.asked[k]; });
   u.rest.stretch = u.rest.stretch.filter(k => k >= cut);

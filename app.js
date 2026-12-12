@@ -80,7 +80,7 @@ function loadDB() {
         return data;
       }
     }
-  } catch (e) { /* 저장소를 못 쓰면 새로 시작 */ }
+  } catch (e) { console.error('저장소를 읽지 못했어요', e); /* 저장소를 못 쓰면 새로 시작 */ }
   return { users: {}, session: null };
 }
 function saveDB() {
@@ -105,19 +105,22 @@ function newUser(id, pwHash, start, target) {
     coins: 0, inventory: {},
     weightLog: [{ t, w: start }],
     workouts: [], active: null,
+    guide: { all: false, done: {}, skipped: {}, freePull: null, titles: [], book: false }, // 새 계정: 레벨로 기능이 열려요 (guide.js)
   };
   normalizeExtra(u);
-  u.tourDone = false; // 새로 가입하면 처음 안내를 보여줘요 (체험 계정은 makeDemoUser 에서 끄고, 설정에서 다시 볼 수 있어요)
+  u.tourDone = false; // 새로 가입하면 첫 안내를 꼭 끝까지 해요 (guide.js). 체험 계정은 makeDemoUser 에서 끝낸 것으로
   return u;
 }
 
-const DEMO_VERSION = 8; // 체험 계정 내용이 바뀌면 올려요. 예전 체험 계정은 새로 만들어요 (로그인된 채여도 시작할 때 바꿔요).
+const DEMO_VERSION = 9; // 체험 계정 내용이 바뀌면 올려요. 예전 체험 계정은 새로 만들어요 (로그인된 채여도 시작할 때 바꿔요).
 function makeDemoUser() {
   const day = 86400000, t = now();
   const weights = [80, 79.2, 78.6, 77.5, 76.9, 75.8, 74.9, 73.6, 72.5, 71.2];
   const u = newUser(DEMO_ID, null, 80, 60);
   u.isDemo = true;
   u.tourDone = true;
+  u.guide.done.first = t; // 체험 계정은 첫 안내를 끝낸 상태로 (기능 안내는 그 화면에 처음 들어갈 때 떠요)
+  u.guide.titles = [GUIDE_TITLES[0].name];
   u.weightLog = weights.map((w, i) => ({ t: t - (weights.length - 1 - i) * 3 * day, w }));
   u.createdAt = u.weightLog[0].t;
   u.currentWeight = weights[weights.length - 1];
@@ -425,6 +428,8 @@ function route() {
   let hash = location.hash.replace('#', '');
   if (hash === 'store') hash = 'shop'; // 예전 주소
   state.view = me() ? (VIEWS.includes(hash) ? hash : 'home') : 'auth';
+  const lock = me() && viewLocked(me(), state.view); // 아직 안 열린 기능 화면이면 홈으로 (guide.js)
+  if (lock) { toast(`🔒 ${UNLOCKS[lock].name}은(는) ${lockText(lock)}`); state.view = 'home'; history.replaceState(null, '', '#home'); }
   if (state.view !== 'home') state.roomEdit = false;
   render();
 }
@@ -454,7 +459,7 @@ function render() {
   if (state.levelUps.length) setTimeout(showLevelUps, 350);
   else if (u && u.league.result && state.view === 'home') setTimeout(showLeagueResult, 600);
   else if (u && u.raids && state.view === 'home' && syncRaids(u).result) setTimeout(showRaidResult, 600);
-  if (tour.i >= 0) requestAnimationFrame(drawTour);
+  if (u) guideAfterRender(u); // 진행 중인 안내를 다시 그리거나, 처음 들어온 화면의 안내를 시작해요 (guide.js)
 }
 
 function renderTabbar(u) {
@@ -641,8 +646,8 @@ function viewExercise(u) {
     <div><h2>운동하기</h2><p>1kcal = 1코인 · 운동 1분 = 경험치 ${EXP_PER_MIN}</p></div>
   </header>
   ${m.parts.length ? `<p class="bonus-line">✨ 지금 보너스 코인 <b class="num">×${m.mult.toFixed(2)}</b>${xm.mult > 1 ? ` · 경험치 <b class="num">×${xm.mult.toFixed(2)}</b>` : ''} <span class="muted">(${m.parts.join(' · ')})</span></p>` : ''}
-  ${stageEntryCard(u)}
-  ${raidEntryCard(u)}
+  ${isOpen(u, 'stage') ? stageEntryCard(u) : lockedCard('stage')}
+  ${isOpen(u, 'raid') ? raidEntryCard(u) : lockedCard('raid')}
   <div class="ex-grid">
     ${EXERCISES.map(ex => `
       <button class="card ex-card" data-action="start-ex" data-ex="${ex.id}">

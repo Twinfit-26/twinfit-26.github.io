@@ -908,13 +908,13 @@ function viewStage(u) {
   const world = state.stageWorld === 'out' ? 'out' : 'in';
   const mode = ['adv', 'tower', 'daily'].includes(state.stageMode) ? state.stageMode : 'adv';
   const W = STAGE_WORLDS[world];
-  const body = mode === 'adv' ? advHTML(u, world) : mode === 'tower' ? towerHTML(u, world) : dailyHTML(u, world);
+  const body = mode === 'adv' ? advHTML(u, world) : mode === 'tower' ? (isOpen(u, 'tower') ? towerHTML(u, world) : lockedCard('tower')) : dailyHTML(u, world);
   return `${subHead('스테이지', '악몽 몬스터를 운동으로 물리쳐요', 'exercise')}
   ${u.stageRun ? stageBanner(u) : ''}
   <div class="seg" role="tablist">${[['in', '🏠 실내'], ['out', '🌳 야외']].map(([id, label]) =>
     `<button type="button" role="tab" aria-selected="${world === id}" class="${world === id ? 'on' : ''}" data-action="set-tab" data-key="stageWorld" data-tab="${id}">${label}</button>`).join('')}</div>
   <p class="stage-world-desc">${W.emoji} <b>${W.name}</b> · ${W.desc}</p>
-  ${segTabs('stageMode', [['adv', '🗺️ 모험'], ['tower', '🗼 꿈의 탑'], ['daily', '☀️ 오늘']], mode)}
+  ${segTabs('stageMode', [['adv', '🗺️ 모험'], ['tower', isOpen(u, 'tower') ? '🗼 꿈의 탑' : '🔒 꿈의 탑'], ['daily', '☀️ 오늘']], mode)}
   ${body}
   ${stageSoundCard(u)}
   ${monsterDexHTML(u, world)}`;
@@ -1038,7 +1038,7 @@ function openStage(id) {
     ${prefs}
     ${restOpts}
     ${fightNote}
-    ${typeof ghostPickHTML === 'function' ? ghostPickHTML(u, st) : ''}
+    ${typeof ghostPickHTML === 'function' && isOpen(u, 'rival') ? ghostPickHTML(u, st) : ''}
     <div class="st-reward">${rewardText(rw) ? `깨면: ${rewardText(rw)} · 운동 코인·경험치` : '이미 깬 스테이지라 경험치만 받아요 (운동 코인 없음)'}</div>
     ${lock ? `<p class="form-error">${lock}</p>` : ''}
     <div class="modal-actions two">

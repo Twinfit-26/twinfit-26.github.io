@@ -13,7 +13,9 @@ BACKGROUNDS.forEach(b => { b.cat = 'bg'; });
 /* ---------------------------------------------------------
    F1. 시간 (테스트 도구로 날짜를 앞당길 수 있어요)
    --------------------------------------------------------- */
-function now() { return Date.now() + ((typeof db !== 'undefined' && db.devOffset) || 0); }
+// 저장소를 읽는 중(loadDB → normalizeUser)에는 db 가 아직 없어요. let 은 typeof 로도 못 거르니 try 로 받아요.
+// (예전엔 여기서 오류가 나서 저장된 계정을 못 읽고 빈 저장소로 시작했어요: 휴식일 정리에서 dayKey 를 불러서)
+function now() { let off = 0; try { off = (db && db.devOffset) || 0; } catch (e) { /* 아직 불러오는 중 */ } return Date.now() + off; }
 function dayKey(t = now()) {
   const d = new Date(t);
   return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
@@ -79,6 +81,7 @@ function normalizeExtra(u) {
   normalizeRivals(u);  // 46~49번 친구 기록 경쟁 (rivals.js)
   normalizeRaids(u);   // 24·50번 협동 레이드·그룹 (raids.js)
   normalizeRest(u);    // 55번 휴식일 (rest.js)
+  normalizeGuide(u);   // 기능 해금 · 헬냥이 안내서 (guide.js)
 }
 /* 경험치가 생기기 전의 기록으로 경험치를 계산해요 (운동 시간 + 출석·식단·일기) */
 function backfillExp(u) {
@@ -166,8 +169,8 @@ function syncDay(u) {
   const d = dayKey(), w = weekKey();
   if (u.quests.day !== d) { u.quests.day = d; u.quests.done = []; }
   if (u.quests.week !== w) { u.quests.week = w; u.quests.wdone = []; }
-  if (u.ads.day !== d) { u.ads.day = d; u.ads.n = 0; }
-  syncLeague(u);
+  if (u.ads.day !== d) { u.ads.day = d; u.ads.n = 0; pruneRest(u); }
+  if (isOpen(u, 'league')) syncLeague(u); // 리그가 열리기 전에는 주간 정산을 하지 않아요
   syncFriends(u);
 }
 
@@ -288,12 +291,14 @@ function showLevelUps() {
   const ups = state.levelUps.splice(0);
   const last = ups[ups.length - 1], L = levelInfo(me().exp);
   const titles = ups.filter(x => x.title);
+  const opened = me().guide && !me().guide.all ? unlocksBetween(ups[0].level - 1, last.level) : []; // 이번에 열린 기능
   confetti(60);
   Sound.play('legend');
   openModal(`<div class="modal-art lv-pop">${L.title.badge}</div>
     <h3>레벨 업! Lv.${last.level}</h3>
     ${titles.length ? `<p>새 칭호 <b>${titles[titles.length - 1].title.badge} ${titles[titles.length - 1].title.name}</b>을(를) 얻었어요!</p>` : '<p>꾸준히 움직인 만큼 헬냥이도 자랐다냥!</p>'}
     <ul class="got-list">${ups.map(x => `<li>Lv.${x.level} 보상: ${rewardText(x.reward)}</li>`).join('')}</ul>
+    ${opened.length ? `<div class="unlock-list"><p><b>🔓 새 기능이 열렸다냥!</b></p>${opened.map(x => `<button class="btn btn-secondary btn-sm" data-action="guide-goto" data-view="${x.view}">${x.emoji} ${x.name} 보러 가기</button>`).join('')}</div>` : ''}
     <div class="modal-actions"><button class="btn btn-primary" data-action="close-modal">좋아요</button></div>`);
 }
 function itemThumb(item, stage = 2) {
@@ -688,6 +693,7 @@ function roomHTML(u, p, pop) {
       ${u.stage ? towerTrophyHTML(u) : ''}
       ${u.rivals ? rivalShelfHTML(u) : ''}
       ${u.raids ? raidPropsHTML(u) : ''}
+      ${u.guide && u.guide.book ? `<div class="room-book" title="${GUIDE_BOOK.name}" aria-hidden="true">${GUIDE_BOOK.emoji}</div>` : ''}
       ${owned.map(itemHTML).join('')}
       ${cat}
       ${guest && ws !== 'out' ? `<button class="room-guest" data-action="detail" data-kind="guest" data-id="${guest.id}" title="${esc(guest.name)}">${guest.emoji}</button>` : ''}
@@ -712,15 +718,16 @@ function todayCard(u) {
   const claim = claimableCount(u);
   const ws = walkState(u);
   const walkSub = { ready: '보낼 수 있어요', out: `${fmtLeft(walkEnd(u) - now())} 남음`, back: '돌아왔어요!', rested: '내일 또 가요', locked: `운동 ${Math.floor(todayStats(u).exMin)}/${WALK_REQUIRE_MIN}분` }[ws];
+  const lockTile = (id, label) => (isOpen(u, id) ? '' : `<button class="sc-tile locked" data-action="locked" data-id="${id}"><span class="sc-emoji" aria-hidden="true">🔒</span><b>${label}</b><span>${lockText(id)}</span></button>`);
   const tile = (attrs, emoji, label, sub, dot) => `<button class="sc-tile" ${attrs}>${dot ? '<i class="sc-dot" aria-label="받을 보상 있음"></i>' : ''}<span class="sc-emoji" aria-hidden="true">${emoji}</span><b>${label}</b><span>${sub}</span></button>`;
   return `<section class="card today-card">
     <div class="shortcuts">
       ${attendedToday(u) ? tile('data-nav="quest"', '📅', '출석', `연속 ${u.attend.streak}일`, false) : tile('data-action="check-in"', '📅', '출석', '도장 찍기', true)}
       ${tile('data-nav="quest"', '📜', '퀘스트', `${all.filter(r => r.done).length}/${all.length} 완료`, claim > 0)}
-      ${tile('data-nav="walk"', '🐾', '산책', walkSub, ws === 'ready' || ws === 'back')}
-      ${tile('data-nav="league"', LEAGUE_TIERS[u.league.tier.hard].emoji, '리그', leagueTileSub(u), false)}
-      ${tile('data-nav="friends"', '💌', '친구', u.friends.list.length ? `친구 ${u.friends.list.length}명` : '친구 찾기', friendInboxCount(u) > 0)}
-      ${tile('data-nav="dex"', '📖', '도감', `손님 ${Object.keys(u.dex).length}/${GUESTS.length}`, false)}
+      ${lockTile('walk', '산책') || tile('data-nav="walk"', '🐾', '산책', walkSub, ws === 'ready' || ws === 'back')}
+      ${lockTile('league', '리그') || tile('data-nav="league"', LEAGUE_TIERS[u.league.tier.hard].emoji, '리그', leagueTileSub(u), false)}
+      ${lockTile('friends', '친구') || tile('data-nav="friends"', '💌', '친구', u.friends.list.length ? `친구 ${u.friends.list.length}명` : '친구 찾기', friendInboxCount(u) > 0)}
+      ${lockTile('walk', '도감') || tile('data-nav="dex"', '📖', '도감', `손님 ${Object.keys(u.dex).length}/${GUESTS.length}`, false)}
     </div>
   </section>`;
 }
@@ -917,10 +924,10 @@ function viewRecord(u) {
    --------------------------------------------------------- */
 function viewDream(u) {
   const tab = state.dreamTab || 'gacha';
-  const body = tab === 'deco' ? decoHTML(u) : tab === 'exchange' ? exchangeHTML(u) : gachaHTML(u);
+  const body = tab === 'deco' ? decoHTML(u) : tab === 'exchange' ? (isOpen(u, 'exchange') ? exchangeHTML(u) : lockedCard('exchange')) : freePullCard(u) + gachaHTML(u);
   return `${appBar(u)}
   <header class="page-head"><div><h2>꿈</h2><p>운동하고 잠든 헬냥이는 꿈속에서 다른 모습이 돼요</p></div></header>
-  ${segTabs('dreamTab', [['gacha', '꿈 뽑기'], ['deco', '꾸미기'], ['exchange', '교환소']], tab)}
+  ${segTabs('dreamTab', [['gacha', '꿈 뽑기'], ['deco', '꾸미기'], ['exchange', isOpen(u, 'exchange') ? '교환소' : '🔒 교환소']], tab)}
   ${body}`;
 }
 function ratesTable(type) {
@@ -1139,10 +1146,7 @@ function viewSettings(u) {
       <button class="btn btn-secondary btn-sm" type="submit">키 저장</button>
     </form>
   </section>
-  <section class="card">
-    <div class="card-head"><h3>도움말</h3></div>
-    <button class="btn btn-ghost btn-block" data-action="tour-start">🐾 처음 안내 다시 보기</button>
-  </section>
+  ${guideCard(u)}
   <section class="card dev-card">
     <div class="card-head"><h3>🧪 프로토타입 테스트 도구</h3></div>
     <p class="small muted" style="margin:-4px 0 12px">날짜를 앞당겨서 출석·일퀘·한정 1주 규칙을 시험해요. 이 브라우저의 모든 계정에 적용돼요.</p>
@@ -1807,81 +1811,7 @@ Object.assign(featureChanges, {
   },
 });
 
-/* ---------------------------------------------------------
-   F28. 처음 쓰는 사람 안내 (튜토리얼): 가입 직후 출석 → 운동 → 꿈 순서로 짚어 줘요
-   화면 위에 어두운 막을 덮고, 짚는 곳만 동그랗게 밝혀요. 설정에서 다시 볼 수 있어요.
-   --------------------------------------------------------- */
-const TOUR_STEPS = [
-  { sel: '.room-card', title: '트윈핏에 온 걸 환영해요!', text: '여기는 헬냥이의 방이에요. 내 체중이 목표에 가까워질수록 헬냥이 모습도 바뀌어요.' },
-  { sel: '.shortcuts .sc-tile', title: '① 출석', text: '매일 출석 도장을 찍으면 코인과 경험치를 받아요. 연속으로 찍으면 보상이 더 커져요.' },
-  { sel: '#tabbar [data-nav="exercise"]', title: '② 운동', text: '운동을 시작하고 끝내면 칼로리만큼 코인, 1분마다 경험치 10을 받아요. 레벨이 오르면 보상과 칭호가 생겨요.' },
-  { sel: '#tabbar [data-nav="dream"]', title: '③ 꿈', text: '모은 코인으로 꿈을 뽑아요. 꿈에서 얻은 스킨과 배경으로 헬냥이와 방을 꾸며요.' },
-  { sel: '[data-action="log-weight"]', title: '체중은 직접 기록해요', text: '운동해도 체중이 저절로 줄지는 않아요. 가끔 재서 기록해 주면 헬냥이가 함께 변해요.' },
-];
-const tour = { i: -1 };
-function startTour() {
-  tour.i = 0;
-  closeModal();
-  if (state.view !== 'home') go('home');
-  setTimeout(drawTour, 300);
-}
-function endTour(done) {
-  tour.i = -1;
-  const root = document.getElementById('tour-root');
-  if (root) root.remove();
-  document.getElementById('app').inert = false;
-  const u = me();
-  if (u) { u.tourDone = true; saveDB(); }
-  if (u && !u.rest.prompted && !u.rest.plan.length) { setTimeout(openRestIntro, done ? 400 : 200); return; } // 55번: 첫 안내 끝에서 쉬는 요일 고르기
-  if (done) toast('이제 같이 시작해 볼까요? 🐾');
-}
-function drawTour() {
-  if (tour.i < 0) return;
-  const step = TOUR_STEPS[tour.i];
-  const el = document.querySelector(step.sel);
-  if (!el) { tour.i++; return tour.i < TOUR_STEPS.length ? drawTour() : endTour(true); }
-  if (!el.closest('#tabbar')) el.scrollIntoView({ block: 'center' });
-  const r = el.getBoundingClientRect(), pad = 6;
-  const hole = { x: r.left - pad, y: r.top - pad, w: r.width + pad * 2, h: r.height + pad * 2 };
-  let root = document.getElementById('tour-root');
-  if (!root) { root = document.createElement('div'); root.id = 'tour-root'; document.body.appendChild(root); }
-  document.getElementById('app').inert = true; // 안내 중에는 뒤 화면을 누르거나 Tab 으로 가지 못해요
-  const last = tour.i === TOUR_STEPS.length - 1;
-  const below = hole.y + hole.h + 190 < window.innerHeight;
-  const tipTop = below ? hole.y + hole.h + 12 : Math.max(12, hole.y - 12);
-  root.innerHTML = `<div class="tour-block"></div>
-    <div class="tour-hole" style="left:${hole.x}px;top:${hole.y}px;width:${hole.w}px;height:${hole.h}px"></div>
-    <div class="tour-tip${below ? '' : ' above'}" role="dialog" aria-modal="true" aria-labelledby="tour-title" style="top:${tipTop}px">
-      <span class="tour-step num">${tour.i + 1} / ${TOUR_STEPS.length}</span>
-      <h3 id="tour-title">${step.title}</h3>
-      <p>${step.text}</p>
-      <div class="tour-btns">
-        <button class="btn btn-text btn-sm" data-tour="skip">건너뛰기</button>
-        <button class="btn btn-primary btn-sm" data-tour="next">${last ? '시작하기' : '다음'}</button>
-      </div>
-    </div>`;
-  root.querySelector('[data-tour="next"]').focus();
-}
-document.addEventListener('click', e => {
-  const b = e.target.closest && e.target.closest('[data-tour]');
-  if (!b) return;
-  if (b.dataset.tour === 'skip') return endTour(false);
-  tour.i++;
-  if (tour.i >= TOUR_STEPS.length) endTour(true); else drawTour();
-});
-document.addEventListener('keydown', e => {
-  if (tour.i < 0) return;
-  if (e.key === 'Escape') { e.stopPropagation(); endTour(false); }
-  if (e.key === 'Tab') { // 안내 상자 안에서만 돌아요
-    const bs = [...document.querySelectorAll('#tour-root button')];
-    const i = bs.indexOf(document.activeElement);
-    e.preventDefault();
-    bs[(i + (e.shiftKey ? -1 : 1) + bs.length) % bs.length].focus();
-  }
-}, true);
-let tourResize = null;
-window.addEventListener('resize', () => { if (tour.i >= 0) { clearTimeout(tourResize); tourResize = setTimeout(drawTour, 120); } });
-featureActions['tour-start'] = () => startTour();
+/* F28. 처음 쓰는 사람 안내는 guide.js 로 옮겼어요 (기능 해금 · 헬냥이 안내서, 2026-12-12) */
 
 /* ---------------------------------------------------------
    F29. 뽑기 기록 · 확률 정보 (#gachainfo)
@@ -2281,7 +2211,7 @@ function claimGift(u, from) {
   if (u.friends.giftLog.length > 30) u.friends.giftLog.length = 30;
   return g;
 }
-const friendInboxCount = u => (cheersClaimable(u) > 0 ? 1 : 0) + giftsClaimable(u).length + rivalInboxCount(u);
+const friendInboxCount = u => (cheersClaimable(u) > 0 ? 1 : 0) + giftsClaimable(u).length + (isOpen(u, 'rival') ? rivalInboxCount(u) : 0);
 
 /* ---------- 39번: 친구 퀘스트 (둘이 합쳐 한 주 목표) ---------- */
 function setQuestPartner(u, id) {
@@ -2407,10 +2337,11 @@ function friendStatus(b) {
 function viewFriends(u) {
   const F = syncFriends(u), tab = state.friendTab || 'list';
   if (F.duelResult) setTimeout(showDuelResult, 300);
-  const body = tab === 'together' ? friendsTogetherHTML(u) : tab === 'rival' ? friendsRivalHTML(u) : tab === 'add' ? friendsAddHTML(u) : friendsListHTML(u);
-  const due = Object.keys(syncRivals(u).inbox).length;
+  const rivalOpen = isOpen(u, 'rival');
+  const body = tab === 'together' ? friendsTogetherHTML(u) : tab === 'rival' ? (rivalOpen ? friendsRivalHTML(u) : lockedCard('rival')) : tab === 'add' ? friendsAddHTML(u) : friendsListHTML(u);
+  const due = rivalOpen ? Object.keys(syncRivals(u).inbox).length : 0;
   return `${subHead('친구', '같이 운동하면 헬냥이도 신나요')}
-  ${segTabs('friendTab', [['list', `친구 ${F.list.length}`], ['together', '함께 하기'], ['rival', `기록 경쟁${due ? ` ${due}` : ''}`], ['add', '찾기·초대']], tab)}
+  ${segTabs('friendTab', [['list', `친구 ${F.list.length}`], ['together', '함께 하기'], ['rival', rivalOpen ? `기록 경쟁${due ? ` ${due}` : ''}` : '🔒 기록 경쟁'], ['add', '찾기·초대']], tab)}
   ${body}
   ${protoNote('지금은 봇 친구와 함께하는 미리 보기예요. 진짜 친구는 서버가 생기면 맺을 수 있어요. 횟수·보상 숫자는 임시값이에요.')}`;
 }
@@ -2580,7 +2511,7 @@ function openFriend(id) {
       ${btn('friend-gift', F.sent.gift.includes(id) ? '🎁 선물함' : '🎁 선물하기', F.sent.gift.includes(id) || F.sent.gift.length >= FRIEND.giftPerDay)}
       ${btn('friend-quest-pick', '🤝 퀘스트 짝', !!F.quest)}
       ${btn('friend-duel', '⚔️ 대결 신청', !!F.duel)}
-      ${btn('rival-send-pick', '📜 도전장', !!u.rivals.out[id])}
+      ${btn('rival-send-pick', isOpen(u, 'rival') ? '📜 도전장' : `🔒 도전장 (${lockText('rival')})`, !!u.rivals.out[id] || !isOpen(u, 'rival'))}
     </div>
     <p class="fr-danger small"><button class="link-btn" data-action="friend-remove" data-id="${id}">친구 끊기</button> · <button class="link-btn" data-action="friend-block" data-id="${id}">차단</button> · <button class="link-btn" data-action="friend-report" data-id="${id}">신고</button></p>
     <div class="modal-actions"><button class="btn btn-ghost" data-action="close-modal">닫기</button></div>`
@@ -2602,7 +2533,7 @@ function showDuelResult() {
 }
 /* 친구 고양이 손님이 처음 오면 도감에 적어요 (홈을 그린 뒤 noteGuest 에서 불러요) */
 function noteFriendGuest(u) {
-  syncRivals(u); flushRivalNotes(u); // 46·47번: 받은 도전장·결과 알림
+  if (isOpen(u, 'rival')) { syncRivals(u); flushRivalNotes(u); } // 46·47번: 받은 도전장·결과 알림 (Lv5 에 열려요)
   const b = friendGuestToday(u);
   if (!b || u.friends.guestDex[b.id] || walkState(u) === 'out') return;
   u.friends.guestDex[b.id] = now();

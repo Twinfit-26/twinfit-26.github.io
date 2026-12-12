@@ -1,0 +1,355 @@
+/* =========================================================
+   트윈핏(Twinfit) 웹 — 기능 해금 · 헬냥이 안내서 (29번 첫 안내 확장, 2026-12-12 결정)
+   - 기능은 레벨로 열려요(catalog.js UNLOCKS). 잠긴 기능은 🔒 와 "Lv N에 열려요"로 보여줘요.
+   - 가입하면 짧은 첫 안내를 꼭 끝까지 해요. 기능이 열리면 그 화면에 처음 들어갈 때 기능 안내가 떠요(건너뛸 수 있어요).
+   - 안내는 헬냥이가 말하는 대화형이고, 짚은 곳을 직접 눌러야 넘어가는 '해보기' 단계가 섞여 있어요.
+   - 보상은 치장만: 단계 칭호(GUIDE_TITLES) + 전부 끝내면 방 소품(GUIDE_BOOK). 첫 안내 때 무료 뽑기 1회.
+   - 이미 쓰던 계정(u.guide 가 없던 계정)은 모든 기능을 열고, 안내는 그 화면에 처음 들어갈 때 보여줘요.
+   - 새 안내가 생기면(GUIDES 에 추가) 기존 사용자도 그 화면에 처음 들어갈 때 자동으로 봐요.
+   - 설정 › 헬냥이 안내서에서 골라 다시 볼 수 있어요. 건너뛴 안내도 다시 보면 칭호에 들어가요.
+   이 파일은 rest.js 다음, app.js 앞에 불러와요.
+   ========================================================= */
+'use strict';
+
+/* ---------------------------------------------------------
+   G1. 기본값 · 해금
+   --------------------------------------------------------- */
+function normalizeGuide(u) {
+  if (!u.guide) { // 예전 계정: 모든 기능을 열고, 예전 첫 안내를 봤으면 첫 안내는 끝낸 것으로
+    u.guide = { all: true, done: {}, skipped: {}, freePull: null, titles: [], book: false };
+    if (u.tourDone) u.guide.done.first = u.createdAt || 1;
+  }
+  u.guide = Object.assign({ all: false, done: {}, skipped: {}, freePull: null, titles: [], book: false }, u.guide);
+}
+const userLevel = u => levelInfo(u.exp || 0).level;
+/** 기능이 열렸는지 (catalog.js UNLOCKS 에 없는 기능은 늘 열려 있어요) */
+function isOpen(u, id) {
+  const x = UNLOCKS[id];
+  return !x || !u || !u.guide || u.guide.all || userLevel(u) >= x.lv;
+}
+const lockText = id => `Lv ${UNLOCKS[id].lv}에 열려요`;
+/** 레벨이 from → to 로 오를 때 새로 열리는 기능 */
+const unlocksBetween = (from, to) => Object.entries(UNLOCKS).filter(([, x]) => x.lv > from && x.lv <= to).map(([id, x]) => ({ id, ...x }));
+function lockedCard(id) {
+  const x = UNLOCKS[id];
+  return `<section class="card locked-card"><span class="lk-emoji" aria-hidden="true">🔒</span><div><h3>${x.emoji} ${x.name}</h3><p class="small muted">${lockText(id)}. 운동해서 레벨을 올리면 헬냥이가 알려 줄게요.</p></div></section>`;
+}
+/** 화면(route)이 잠긴 기능이면 그 기능 id */
+const VIEW_LOCK = { walk: 'walk', dex: 'walk', stage: 'stage', stagerun: 'stage', friends: 'friends', visit: 'friends', league: 'league', raid: 'raid' };
+function viewLocked(u, view) { const id = VIEW_LOCK[view]; return id && !isOpen(u, id) ? id : null; }
+
+/* ---------------------------------------------------------
+   G2. 안내 내용 (헬냥이 대사는 [임시])
+   step: { sel: 짚을 곳(문자열 또는 후보 배열, 없으면 가운데), say: 헬냥이 말,
+           do: true 면 짚은 곳을 직접 눌러야 넘어가요, view: 그 단계가 있는 화면(말하기 단계는 그 화면으로 데려가요),
+           skipIf(u): 참이면 건너뛰어요, enter(): 시작할 때 화면 상태를 맞춰요 }
+   --------------------------------------------------------- */
+const GUIDES = [
+  { id: 'first', name: '첫 안내', emoji: '🐾', view: 'home', must: true, steps: [
+    { view: 'home', sel: '.room-card', say: '안녕하다냥! 나는 헬냥이다냥. 여기는 내 방이다냥. 네 체중이 목표에 가까워질수록 나도 같이 변한다냥!' },
+    { view: 'home', sel: '.shortcuts [data-action="check-in"]', do: true, skipIf: u => attendedToday(u), say: '매일 출석 도장부터 찍자냥. 반짝이는 출석 칸을 눌러 보라냥!' },
+    { view: 'home', sel: '.shortcuts', say: '출석·퀘스트는 매일 새로 생긴다냥. 🔒 칸은 레벨이 오르면 열리는 기능이다냥. 열릴 때마다 내가 알려 주겠다냥!' },
+    { sel: '#tabbar [data-nav="exercise"]', do: true, say: '이제 운동하러 가 보자냥. 아래 \'운동\' 탭을 눌러 보라냥!' },
+    { view: 'exercise', sel: '.ex-grid', say: '운동 카드를 누르면 타이머가 시작된다냥. 태운 칼로리만큼 코인, 1분마다 경험치 10을 받는다냥. 경험치가 쌓여 레벨이 오르면 새 기능이 열린다냥!' },
+    { sel: '#tabbar [data-nav="record"]', do: true, say: '먹은 것과 마신 물도 기록할 수 있다냥. \'기록\' 탭을 눌러 보라냥!' },
+    { view: 'record', sel: '[data-action="water"][data-d="1"]', do: true, say: '물 한 잔 마셨으면 이걸 눌러 보라냥. 네가 마시면 나도 같이 마신다냥 💧' },
+    { sel: '#tabbar [data-nav="dream"]', do: true, enter: () => { state.dreamTab = 'gacha'; }, say: '이제 제일 재밌는 꿈이다냥! \'꿈\' 탭을 눌러 보라냥.' },
+    { view: 'dream', sel: '[data-action="guide-free-pull"]', do: true, enter: () => { state.dreamTab = 'gacha'; }, skipIf: u => !!u.guide.freePull, say: '운동하고 잠들면 나는 꿈속에서 다른 모습이 된다냥. 처음 한 번은 공짜로 꿈을 꿔 주겠다냥! 눌러 보라냥.' },
+    { view: 'dream', sel: '.seg', say: '꿈에서 얻은 스킨과 배경은 \'꾸미기\'에서 입힐 수 있다냥. 코인이나 구름담요가 모이면 꿈을 더 꿀 수 있다냥.' },
+    { sel: '#tabbar [data-nav="home"]', do: true, say: '이제 집에 가자냥. \'홈\' 탭을 눌러 보라냥!' },
+    { view: 'home', sel: '[data-action="log-weight"]', say: '체중은 운동해도 저절로 바뀌지 않는다냥. 가끔 재서 여기 기록해 주면 나도 함께 변한다냥!' },
+    { view: 'home', say: '기본은 여기까지다냥! 레벨이 오를 때마다 새 기능을 하나씩 알려 주겠다냥. 다시 보고 싶으면 설정 › 헬냥이 안내서에서 골라 보라냥.' },
+  ] },
+  { id: 'shop', name: '상점과 재화', emoji: '🛍️', view: 'shop', steps: [
+    { view: 'shop', sel: '.wallet', enter: () => { state.shopTab = 'coin'; }, say: '재화는 세 가지다냥. 코인은 운동으로, 구름담요는 퀘스트·광고·결제로, 꿈조각은 뽑기에서 겹친 꿈으로 모인다냥.' },
+    { view: 'shop', sel: '.seg', say: '냥냥 스토어에선 코인으로 내 방에 둘 물건을 산다냥. 물건을 놓으면 손님이 놀러 오기도 한다냥!' },
+    { view: 'shop', sel: '[data-action="set-tab"][data-key="shopTab"][data-tab="pass"]', do: true, say: '\'패스\' 칸을 눌러 보라냥!' },
+    { view: 'shop', say: '월정액은 한 달 동안 매일 구름담요를 주고, 시즌 패스는 운동 코인 1.2배와 시즌 한정 치장을 준다냥. 지금은 프로토타입이라 결제는 흉내만 낸다냥.' },
+  ] },
+  { id: 'walk', name: '산책·손님 도감', emoji: '🐾', unlock: 'walk', view: 'walk', steps: [
+    { view: 'walk', sel: '.walk-card', say: '산책이 열렸다냥! 하루에 운동을 20분 하면 나를 산책 보낼 수 있다냥.' },
+    { view: 'walk', sel: ['.walk-opts', '.walk-card'], say: '오래 걸을수록 좋은 기념품을 가져올 확률이 높다냥. 다녀오면 짧은 이야기도 들려주겠다냥.' },
+    { sel: '#tabbar [data-nav="home"]', do: true, say: '손님 도감도 보여 주겠다냥. \'홈\' 탭을 눌러 보라냥!' },
+    { view: 'home', sel: '.shortcuts [data-nav="dex"]', say: '내 방 물건에 따라 날마다 다른 손님이 놀러 오고, 여기 도감에 모인다냥. 다 채워 보자냥!' },
+  ] },
+  { id: 'stage', name: '스테이지', emoji: '⚔️', unlock: 'stage', view: 'stage', steps: [
+    { view: 'stage', sel: '.seg', enter: () => { state.stageWorld = 'in'; state.stageMode = 'adv'; }, say: '스테이지가 열렸다냥! 운동으로 악몽 몬스터와 싸운다냥. 실내는 제자리 운동, 야외는 걷기·달리기다냥.' },
+    { view: 'stage', sel: '[data-action="set-tab"][data-key="stageWorld"][data-tab="out"]', do: true, say: '\'야외\'를 눌러 보라냥!' },
+    { view: 'stage', sel: '.stage-world-desc', say: '야외에선 소리 안내에 맞춰 걷거나 달리면 공격이 들어간다냥.' },
+    { view: 'stage', sel: '[data-action="set-tab"][data-key="stageWorld"][data-tab="in"]', do: true, say: '다시 \'실내\'로 돌아오라냥.' },
+    { view: 'stage', sel: ['.chapter-card', '.st-path'], say: '모험에선 스테이지를 하나씩 깨면 다음이 열리고, 챕터 보스를 처음 깨면 구름담요를 준다냥.' },
+    { view: 'stage', sel: '[data-action="set-tab"][data-key="stageMode"][data-tab="daily"]', do: true, say: '\'오늘\' 칸도 눌러 보라냥.' },
+    { view: 'stage', sel: ['.daily-card', '.seg'], say: '오늘의 스테이지는 하루 한 번 코인을 더 준다냥. 세트 사이에 쉬는 동안엔 몬스터도 기다려 준다냥!' },
+  ] },
+  { id: 'friends', name: '친구', emoji: '💌', unlock: 'friends', view: 'friends', steps: [
+    { view: 'friends', sel: '.seg', enter: () => { state.friendTab = 'list'; }, say: '친구가 열렸다냥! 친구 고양이를 쓰다듬거나 응원하고, 방에 놀러 갈 수 있다냥.' },
+    { view: 'friends', sel: '[data-action="set-tab"][data-key="friendTab"][data-tab="add"]', do: true, say: '\'찾기·초대\'를 눌러 보라냥.' },
+    { view: 'friends', sel: ['.fr-code', '.seg'], say: '이게 네 친구 코드다냥. 코드나 닉네임으로 친구를 맺고, 초대해서 가입하면 둘 다 구름담요를 받는다냥.' },
+    { view: 'friends', sel: '[data-action="set-tab"][data-key="friendTab"][data-tab="together"]', do: true, say: '\'함께 하기\'도 눌러 보라냥.' },
+    { view: 'friends', say: '여기선 친구 퀘스트, 1:1 대결, 친구 순위표를 한다냥. BMI·식단·체중은 친구에게 절대 안 보인다냥. 지금은 봇 친구와 미리 해 볼 수 있다냥.' },
+  ] },
+  { id: 'league', name: '주간 리그', emoji: '🏆', unlock: 'league', view: 'league', steps: [
+    { view: 'league', sel: '.lg-sums', say: '주간 리그가 열렸다냥! 하드 리그는 운동량 그대로, 노말 리그는 각자 목표를 얼마나 채웠는지로 겨룬다냥.' },
+    { view: 'league', sel: '[data-action="set-tab"][data-key="leagueTab"][data-tab="normal"]', do: true, say: '\'노말\' 리그를 눌러 보라냥.' },
+    { view: 'league', sel: ['.lg-list', '.lg-sums'], say: '15명 중 위 3명은 승급, 아래 3명은 강등이다냥. 월요일에 정산하고 순위만큼 코인을 준다냥.' },
+  ] },
+  { id: 'tower', name: '꿈의 탑', emoji: '🗼', unlock: 'tower', view: 'stage', steps: [
+    { view: 'stage', sel: '[data-action="set-tab"][data-key="stageMode"][data-tab="tower"]', do: true, say: '꿈의 탑이 열렸다냥! \'꿈의 탑\'을 눌러 보라냥.' },
+    { view: 'stage', sel: ['.tower-card', '.seg'], say: '시즌(2달)마다 100층이 새로 열린다냥. 10층마다 보스가 있고 구름담요를 준다냥.' },
+    { view: 'stage', sel: ['.tower', '.tower-card'], say: '매일 조금씩 오르는 게 목표다냥. 친구 고양이가 오른 층도 여기 보인다냥!' },
+  ] },
+  { id: 'rival', name: '친구 기록 경쟁', emoji: '📜', unlock: 'rival', view: 'friends', steps: [
+    { view: 'friends', sel: '[data-action="set-tab"][data-key="friendTab"][data-tab="rival"]', do: true, say: '친구 기록 경쟁이 열렸다냥! \'기록 경쟁\'을 눌러 보라냥.' },
+    { view: 'friends', sel: ['.rv-challenge', '.seg'], say: '내 기록으로 친구에게 도전장을 보낼 수 있다냥. 받은 친구는 3일 안에 그 기록을 넘기면 이긴다냥.' },
+    { view: 'friends', sel: ['.rv-board', '.seg'], say: '최고 기록판에선 내 기록과 친구 기록을 나란히 본다냥. ✔는 앱이 직접 센 기록이다냥.' },
+    { view: 'friends', say: '스테이지에선 친구 고양이 그림자와 겨루는 고스트 대결도 할 수 있다냥. 보상은 칭호와 배지다냥!' },
+  ] },
+  { id: 'exchange', name: '교환소', emoji: '🔁', unlock: 'exchange', view: 'dream', steps: [
+    { view: 'dream', sel: '[data-action="set-tab"][data-key="dreamTab"][data-tab="exchange"]', do: true, say: '교환소가 열렸다냥! \'교환소\'를 눌러 보라냥.' },
+    { view: 'dream', sel: ['.ex-list', '.seg'], say: '뽑기에서 겹친 꿈으로 모은 꿈조각이나 코인으로 원하는 꿈을 바꿀 수 있다냥. 한정 꿈은 나오고 1주가 지나야 여기 들어온다냥.' },
+  ] },
+  { id: 'raid', name: '협동 레이드·그룹', emoji: '🐳', unlock: 'raid', view: 'raid', steps: [
+    { view: 'raid', sel: '.seg', enter: () => { state.raidTab = 'party'; }, say: '협동 레이드가 열렸다냥! 친구 파티(2~4명)나 그룹(최대 30명)이 함께 일주일에 보스 한 마리를 잡는다냥.' },
+    { view: 'raid', sel: ['.raid-pickers', '.seg'], say: '운동한 만큼 보스에게 데미지가 들어간다냥. 아무도 운동 안 한 날엔 보스가 조금 회복하지만, 휴식일은 괜찮다냥!' },
+    { view: 'raid', sel: '[data-action="set-tab"][data-key="raidTab"][data-tab="group"]', do: true, say: '\'그룹\'도 눌러 보라냥.' },
+    { view: 'raid', say: '그룹은 검색해서 가입 신청하거나 직접 만들 수 있다냥. 정해진 응원 문장으로 서로 힘을 준다냥.' },
+  ] },
+];
+const guideById = id => GUIDES.find(g => g.id === id);
+const guideOpen = (u, g) => !g.unlock || isOpen(u, g.unlock);
+const guideDone = (u, id) => u.guide.done[id] != null;
+const guideSeen = (u, id) => guideDone(u, id) || u.guide.skipped[id] != null;
+
+/* ---------------------------------------------------------
+   G3. 보상 (치장만)
+   --------------------------------------------------------- */
+function guideTitleOf(u) { // 지금 가진 가장 높은 안내 칭호
+  const n = GUIDES.filter(g => guideDone(u, g.id)).length;
+  const ok = { first: guideDone(u, 'first'), half: n >= Math.ceil(GUIDES.length / 2), all: n >= GUIDES.length };
+  return GUIDE_TITLES.filter(t => ok[t.need]).pop() || null;
+}
+/** 안내를 끝냈을 때: 기록하고 새로 얻은 칭호·소품을 돌려줘요 */
+function finishGuide(u, id) {
+  if (!guideDone(u, id)) u.guide.done[id] = now();
+  delete u.guide.skipped[id];
+  const got = [];
+  const n = GUIDES.filter(g => guideDone(u, g.id)).length;
+  const ok = { first: guideDone(u, 'first'), half: n >= Math.ceil(GUIDES.length / 2), all: n >= GUIDES.length };
+  GUIDE_TITLES.forEach(t => { if (ok[t.need] && !u.guide.titles.includes(t.name)) { u.guide.titles.push(t.name); got.push(`${t.badge} 칭호 '${t.name}'`); } });
+  if (ok.all && !u.guide.book) { u.guide.book = true; got.push(`${GUIDE_BOOK.emoji} 방 소품 '${GUIDE_BOOK.name}'`); }
+  return got;
+}
+/** 첫 안내용 무료 뽑기: 상시 꿈 확률로, 아직 없는 것만, 천장에 안 세요. 재화는 주지 않아요 */
+function guideFreePull(u) {
+  if (u.guide.freePull) return null;
+  const rank = rollRank(GACHA.standard.rates);
+  let pool = standardPool(rank).filter(x => !owns(u, x));
+  if (!pool.length) pool = [...SKINS, ...BACKGROUNDS].filter(x => !x.limited && x.rank && !owns(u, x));
+  if (!pool.length) return null;
+  const item = pick(pool);
+  addOwned(u, item);
+  u.gachaLog.push({ t: now(), type: 'standard', id: item.id, dup: false, refund: 0, pityHit: false, free: true });
+  u.guide.freePull = now();
+  return { item, dup: false, refund: 0, cur: 'shards', pityHit: false };
+}
+function freePullCard(u) {
+  if (!u.guide || u.guide.freePull) return '';
+  return `<section class="card free-pull-card"><div><b>🎁 헬냥이의 첫 꿈 선물</b><p class="small muted">안내용 무료 뽑기 1회예요. 상시 꿈 확률로, 아직 없는 꿈이 나와요. 천장에는 세지 않아요.</p></div>
+    <button class="btn btn-primary" data-action="guide-free-pull">무료로 꿈꾸기</button></section>`;
+}
+
+/* ---------------------------------------------------------
+   G4. 안내 엔진: 화면을 어둡게 덮고 짚은 곳만 밝혀요. '해보기' 단계는 짚은 곳만 누를 수 있어요.
+   --------------------------------------------------------- */
+const tour = { id: null, i: -1, replay: false, tries: 0, busy: false }; // app.js 가 tour.i 를 봐요
+const curGuide = () => (tour.id ? guideById(tour.id) : null);
+const curStep = () => { const g = curGuide(); return g ? g.steps[tour.i] : null; };
+function guideStart(id, replay = false) {
+  const g = guideById(id);
+  if (!g) return;
+  tour.id = id; tour.i = 0; tour.replay = replay; tour.tries = 0;
+  closeModal();
+  enterStep();
+  if (state.view !== g.view) go(g.view); else render();
+}
+function startTour() { if (tour.id !== 'first') guideStart('first'); } // 가입 직후 (app.js)
+function enterStep() {
+  const s = curStep(), u = me();
+  if (!s) return;
+  if (s.skipIf && u && s.skipIf(u)) { tour.i++; return curStep() ? enterStep() : null; }
+  if (s.enter) s.enter();
+  tour.tries = 0;
+}
+function nextStep() {
+  const g = curGuide();
+  if (!g) return;
+  tour.i++;
+  if (tour.i >= g.steps.length) return endGuide(true);
+  enterStep();
+  if (!curStep()) return endGuide(true);
+  const s = curStep();
+  if (s.view && !s.do && state.view !== s.view) go(s.view); else render();
+}
+function clearTourRoot() {
+  const root = document.getElementById('tour-root');
+  if (root) root.remove();
+  const app = document.getElementById('app');
+  if (app) app.inert = false;
+}
+function endGuide(done) {
+  const g = curGuide(), u = me();
+  tour.id = null; tour.i = -1; tour.busy = false;
+  clearTourRoot();
+  if (!g || !u) return;
+  let got = [];
+  if (done) got = finishGuide(u, g.id);
+  else if (!guideDone(u, g.id)) u.guide.skipped[g.id] = now();
+  if (g.id === 'first') u.tourDone = true;
+  saveDB();
+  if (got.length) {
+    openModal(`<div class="modal-art">${guideTitleOf(u) ? guideTitleOf(u).badge : '🎉'}</div><h3>${g.emoji} ${g.name} 끝!</h3>
+      <p>헬냥이가 선물을 준비했다냥.</p><ul class="got-list">${got.map(x => `<li>${x}</li>`).join('')}</ul>
+      <div class="modal-actions"><button class="btn btn-primary" data-action="${g.id === 'first' ? 'guide-after-first' : 'close-modal'}">좋아요</button></div>`);
+  } else if (g.id === 'first') afterFirstGuide();
+  else if (done) toast(`${g.emoji} ${g.name} 안내를 마쳤어요`);
+  else toast('안내는 설정 › 헬냥이 안내서에서 다시 볼 수 있어요');
+}
+function afterFirstGuide() {
+  const u = me();
+  closeModal();
+  if (u && !u.rest.prompted && !u.rest.plan.length) setTimeout(openRestIntro, 250); // 55번: 첫 안내 끝에서 쉬는 요일 고르기
+  else toast('이제 같이 시작해 볼까요? 🐾');
+}
+const modalOpen = () => { const m = document.getElementById('modal-root'); return !!(m && m.childElementCount); };
+function findTarget(sel) {
+  const list = Array.isArray(sel) ? sel : [sel];
+  for (const s of list) { const el = document.querySelector(s); if (el && el.getClientRects().length) return el; }
+  return null;
+}
+function drawTour() {
+  const g = curGuide(), s = curStep(), u = me();
+  if (!g || !s || !u) return clearTourRoot();
+  if (modalOpen()) { clearTourRoot(); return; } // 창이 닫히면 다시 그려요 (아래 MutationObserver)
+  if (s.view && state.view !== s.view) {
+    if (!s.do) { go(s.view); return; }
+  }
+  const el = s.sel ? findTarget(s.sel) : null;
+  if (s.sel && !el) {
+    if (tour.tries++ < 12) { setTimeout(drawTour, 120); return; }
+    if (s.do) { nextStep(); return; } // 짚을 곳이 끝내 없으면 넘어가요
+  }
+  if (el && !el.closest('#tabbar')) el.scrollIntoView({ block: 'center' });
+  const pad = 6, r = el ? el.getBoundingClientRect() : null;
+  const hole = r ? { x: r.left - pad, y: r.top - pad, w: r.width + pad * 2, h: r.height + pad * 2 } : null;
+  let root = document.getElementById('tour-root');
+  if (!root) { root = document.createElement('div'); root.id = 'tour-root'; document.body.appendChild(root); }
+  document.getElementById('app').inert = !s.do; // 말하기 단계는 뒤 화면을 막고, 해보기 단계는 짚은 곳만 열어요
+  const skippable = !g.must || tour.replay;
+  const total = g.steps.length;
+  const H = window.innerHeight, W = window.innerWidth;
+  const below = !hole || hole.y + hole.h + 210 < H;
+  const tipTop = !hole ? Math.max(12, H / 2 - 120) : below ? hole.y + hole.h + 12 : Math.max(12, hole.y - 12);
+  const blocks = !hole ? '<div class="tour-block dim"></div>'
+    : s.do ? [ // 구멍 둘레 네 조각만 막아서 짚은 곳은 직접 누를 수 있어요
+      `left:0;top:0;width:${W}px;height:${Math.max(0, hole.y)}px`,
+      `left:0;top:${hole.y + hole.h}px;width:${W}px;height:${Math.max(0, H - hole.y - hole.h)}px`,
+      `left:0;top:${hole.y}px;width:${Math.max(0, hole.x)}px;height:${hole.h}px`,
+      `left:${hole.x + hole.w}px;top:${hole.y}px;width:${Math.max(0, W - hole.x - hole.w)}px;height:${hole.h}px`,
+    ].map(st => `<div class="tour-block part" style="${st}"></div>`).join('') : '<div class="tour-block"></div>';
+  root.innerHTML = `${blocks}
+    ${hole ? `<div class="tour-hole${s.do ? ' do' : ''}" style="left:${hole.x}px;top:${hole.y}px;width:${hole.w}px;height:${hole.h}px"></div>` : ''}
+    <div class="tour-tip${below ? '' : ' above'}" role="dialog" aria-modal="${!s.do}" aria-labelledby="tour-title" style="top:${tipTop}px">
+      <div class="tour-who"><span class="tour-ava" aria-hidden="true">${catSVG(2, { crop: true, skin: equippedSkin(u) })}</span>
+        <div><b id="tour-title">헬냥이</b><span class="tour-step num">${g.emoji} ${g.name} · ${tour.i + 1} / ${total}</span></div></div>
+      <p>${s.say}</p>
+      <div class="tour-btns">
+        ${skippable ? '<button class="btn btn-text btn-sm" data-tour="skip">건너뛰기</button>' : '<span class="small muted">첫 안내는 끝까지 함께해요</span>'}
+        ${s.do ? '<span class="tour-do">👆 반짝이는 곳을 눌러 봐요</span>' : `<button class="btn btn-primary btn-sm" data-tour="next">${tour.i === total - 1 ? '좋아요' : '다음'}</button>`}
+      </div>
+    </div>`;
+  const nb = root.querySelector('[data-tour="next"]');
+  if (nb) nb.focus();
+}
+/* 해보기 단계: 짚은 곳을 누르면 앱이 그 동작을 한 뒤 다음 단계로 */
+document.addEventListener('click', e => {
+  const b = e.target.closest && e.target.closest('[data-tour]');
+  if (b) {
+    if (b.dataset.tour === 'skip') return endGuide(false);
+    if (b.dataset.tour === 'next') return nextStep();
+  }
+  const s = curStep();
+  if (!s || !s.do || !s.sel || tour.busy) return;
+  const el = findTarget(s.sel);
+  if (el && el.contains(e.target)) {
+    tour.busy = true;
+    setTimeout(() => { tour.busy = false; if (curStep() === s) nextStep(); }, 80);
+  }
+}, true);
+document.addEventListener('keydown', e => {
+  const s = curStep();
+  if (!s) return;
+  const g = curGuide();
+  if (e.key === 'Escape' && (!g.must || tour.replay)) { e.stopPropagation(); endGuide(false); }
+  if (e.key === 'Tab' && !s.do) { // 말하기 단계: 안내 상자 안에서만 돌아요
+    const bs = [...document.querySelectorAll('#tour-root button')];
+    if (!bs.length) return;
+    const i = bs.indexOf(document.activeElement);
+    e.preventDefault();
+    bs[(i + (e.shiftKey ? -1 : 1) + bs.length) % bs.length].focus();
+  }
+}, true);
+let tourResize = null;
+window.addEventListener('resize', () => { if (tour.i >= 0) { clearTimeout(tourResize); tourResize = setTimeout(drawTour, 120); } });
+(function watchModals() { // 창이 열리면 안내를 숨기고, 닫히면 다시 그려요
+  const m = document.getElementById('modal-root');
+  if (!m || typeof MutationObserver === 'undefined') return;
+  new MutationObserver(() => { if (tour.i >= 0) setTimeout(drawTour, 60); else setTimeout(() => { const u = me(); if (u) guideAuto(u); }, 80); }).observe(m, { childList: true });
+})();
+
+/* render() 가 끝날 때마다 불러요: 진행 중인 안내를 다시 그리거나, 처음 들어온 화면의 안내를 시작해요 */
+function guideAfterRender(u) {
+  if (tour.i >= 0) { requestAnimationFrame(drawTour); return; }
+  guideAuto(u);
+}
+function guideAuto(u) {
+  if (!u || !u.guide || tour.i >= 0 || modalOpen() || u.active || state.levelUps.length) return;
+  if (!u.tourDone) { if (state.view === 'home') setTimeout(() => { if (tour.i < 0 && !modalOpen()) guideStart('first'); }, 400); return; } // 첫 안내는 꼭 끝까지
+  const g = GUIDES.find(x => !x.must && x.view === state.view && guideOpen(u, x) && !guideSeen(u, x.id));
+  if (g) setTimeout(() => { if (tour.i < 0 && !modalOpen() && state.view === g.view) guideStart(g.id); }, 450);
+}
+
+/* ---------------------------------------------------------
+   G5. 설정 › 헬냥이 안내서
+   --------------------------------------------------------- */
+function guideCard(u) {
+  const t = guideTitleOf(u), n = GUIDES.filter(g => guideDone(u, g.id)).length;
+  return `<section class="card guide-card">
+    <div class="card-head"><h3>${GUIDE_BOOK.emoji} 헬냥이 안내서</h3><span class="small muted num">${n} / ${GUIDES.length}</span></div>
+    <p class="small muted" style="margin:-4px 0 10px">레벨이 오르면 새 기능이 열리고 헬냥이가 알려 줘요. 여기서 골라 다시 볼 수 있어요.${t ? ` 지금 칭호: <b>${t.badge} ${t.name}</b>` : ''}</p>
+    <div class="guide-titles">${GUIDE_TITLES.map(x => `<span class="gt${u.guide.titles.includes(x.name) ? ' got' : ''}">${u.guide.titles.includes(x.name) ? x.badge : '🔒'} ${x.name}</span>`).join('')}<span class="gt${u.guide.book ? ' got' : ''}">${u.guide.book ? GUIDE_BOOK.emoji : '🔒'} ${GUIDE_BOOK.name}</span></div>
+    <ul class="list guide-list">${GUIDES.map(g => {
+      const open = guideOpen(u, g), done = guideDone(u, g.id), skipped = u.guide.skipped[g.id] != null;
+      return `<li><span class="li-icon" aria-hidden="true">${open ? g.emoji : '🔒'}</span><span class="li-main"><span class="li-title">${g.name}</span>
+        <span class="li-sub">${!open ? lockText(g.unlock) : done ? '✔ 끝냄' : skipped ? '건너뜀 · 다시 보면 칭호에 들어가요' : '아직 안 봤어요'}</span></span>
+        ${open ? `<button class="btn btn-ghost btn-sm" data-action="guide-replay" data-id="${g.id}">${done ? '다시 보기' : '보기'}</button>` : ''}</li>`;
+    }).join('')}</ul>
+  </section>`;
+}
+
+/* ---------------------------------------------------------
+   G6. 버튼 동작
+   --------------------------------------------------------- */
+Object.assign(featureActions, {
+  'tour-start': () => guideStart('first', true),
+  'guide-replay': el => guideStart(el.dataset.id, true),
+  'guide-after-first': () => afterFirstGuide(),
+  'guide-goto': el => { closeModal(); go(el.dataset.view); },
+  locked: el => { const x = UNLOCKS[el.dataset.id]; if (x) toast(`🔒 ${x.name}은(는) Lv ${x.lv}에 열려요. 운동해서 레벨을 올려 보라냥!`); },
+  'guide-free-pull': () => {
+    const u = me(), r = guideFreePull(u);
+    if (!r) return;
+    saveDB();
+    Sound.play('pull');
+    openModal(pullResultHTML([r], 'standard'));
+  },
+});
