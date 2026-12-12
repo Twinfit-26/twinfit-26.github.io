@@ -655,7 +655,7 @@ function updateLive() {
    - 버튼 아래 '설치가 막히면?'은 접어 둔 도움말이에요(QA 2026-12-12: 삼성 자동 차단에 막힘). */
 const ANDROID_APK = {
   url: 'https://github.com/Twinfit-26/twinfit-26.github.io/releases/latest/download/twinfit-android.apk',
-  version: '0.1.0-beta.3',
+  version: '0.1.0-beta.4',
   size: '5.6 MB',
 };
 function androidAppCard() {
