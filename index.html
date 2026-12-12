@@ -2,6 +2,11 @@
 <html lang="ko">
 <head>
   <meta charset="UTF-8">
+  <!-- 보안 정책(CSP, 2026-12-12): 스크립트는 우리 사이트 파일만 돌아가요. 기록에 HTML 이 섞여 들어와도
+       onerror= 같은 끼워 넣은 스크립트는 막혀요. 글꼴은 Google Fonts·jsDelivr 에서만 받아요.
+       안드로이드 앱 빌드(scripts/prepare_app_web.mjs)는 Capacitor 가 스크립트를 끼워 넣을 수 있게 조금 풀어요. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdn.jsdelivr.net; font-src 'self' data: https://fonts.gstatic.com https://cdn.jsdelivr.net; img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self' https://fonts.googleapis.com https://fonts.gstatic.com https://cdn.jsdelivr.net; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#FFF6EC">
@@ -20,7 +25,7 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jua&display=swap">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 
-  <link rel="stylesheet" href="style.css?v=2bddcf1">
+  <link rel="stylesheet" href="style.css?v=f4f846f">
 </head>
 <body>
   <div id="app">
@@ -39,13 +44,13 @@
 
   <noscript>트윈핏은 자바스크립트가 켜져 있어야 동작해요.</noscript>
   <!-- 순서가 중요해요: 기획 데이터 → 기능 → 앱 본체(시작) -->
-  <script src="catalog.js?v=2bddcf1"></script>
-  <script src="features.js?v=2bddcf1"></script>
-  <script src="stage.js?v=2bddcf1"></script>
-  <script src="rivals.js?v=2bddcf1"></script>
-  <script src="raids.js?v=2bddcf1"></script>
-  <script src="rest.js?v=2bddcf1"></script>
-  <script src="guide.js?v=2bddcf1"></script>
-  <script src="app.js?v=2bddcf1"></script>
+  <script src="catalog.js?v=f4f846f"></script>
+  <script src="features.js?v=f4f846f"></script>
+  <script src="stage.js?v=f4f846f"></script>
+  <script src="rivals.js?v=f4f846f"></script>
+  <script src="raids.js?v=f4f846f"></script>
+  <script src="rest.js?v=f4f846f"></script>
+  <script src="guide.js?v=f4f846f"></script>
+  <script src="app.js?v=f4f846f"></script>
 </body>
 </html>

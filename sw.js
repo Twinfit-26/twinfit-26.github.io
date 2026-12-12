@@ -9,7 +9,7 @@
    ========================================================= */
 'use strict';
 
-const CACHE = 'twinfit-v13';
+const CACHE = 'twinfit-v14';
 const META = 'twinfit-meta';          // 알림 설정을 앱과 주고받는 곳 (앱의 localStorage는 여기서 못 읽어요)
 const REMINDER_URL = './__reminder.json';
 const SHELL = [
@@ -41,8 +41,9 @@ self.addEventListener('fetch', e => {
 
   if (req.mode === 'navigate' || isShell(url)) {
     // 인터넷 먼저. 브라우저 HTTP 캐시가 옛 파일을 주지 않게 매번 서버에 확인해요(no-cache)
+    // 저장할 때는 ?v=… 를 뗀 주소로 저장해요. 배포할 때마다 ?v= 가 바뀌어서, 그대로 저장하면 예전 파일이 계속 쌓였어요.
     e.respondWith(fetch(req, { cache: 'no-cache' }).then(res => {
-      if (res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(req, copy)); }
+      if (res.ok && res.type === 'basic' && !res.redirected) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(url.origin + url.pathname, copy)); }
       return res;
     }).catch(() => caches.match(req, { ignoreSearch: true })
       .then(hit => hit || (req.mode === 'navigate' ? caches.match('./index.html') : Response.error()))));
@@ -84,7 +85,12 @@ async function maybeRemind() {
 }
 self.addEventListener('periodicsync', e => { if (e.tag === 'twinfit-reminder') e.waitUntil(maybeRemind()); });
 self.addEventListener('message', e => {
-  if (e.data && e.data.type === 'reminder') e.waitUntil(writeReminder(e.data.reminder));
+  // 같은 사이트의 창에서 온, 모양이 맞는 알림 설정만 저장해요
+  if (!e.source || !e.data || e.data.type !== 'reminder') return;
+  const r = e.data.reminder;
+  if (!r || typeof r !== 'object' || typeof r.notifyAt !== 'string' || !/^\d{2}:\d{2}$/.test(r.notifyAt)) return;
+  const day = v => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null);
+  e.waitUntil(writeReminder({ notify: !!r.notify, notifyAt: r.notifyAt, exercisedDay: day(r.exercisedDay), notifiedDay: day(r.notifiedDay) }));
 });
 self.addEventListener('notificationclick', e => {
   e.notification.close();

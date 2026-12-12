@@ -546,6 +546,10 @@ function fileToThumb(file, max = 320) {
     img.src = url;
   });
 }
+/* 사진은 fileToThumb 가 만든 data:image 주소만 화면에 넣어요.
+   백업 파일에 다른 글자(예: x" onerror="…)를 넣어 HTML 을 끼워 넣는 것을 막아요 (2026-12-12 보안 점검) */
+const PHOTO_RE = /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
+const safePhoto = src => (typeof src === 'string' && PHOTO_RE.test(src) ? src : '');
 const PHOTO_KEEP = 40;
 function prunePhotos(u) {
   const withPhoto = [...u.meals.filter(m => m.photo), ...u.workouts.filter(w => w.proof)].sort((a, b) => b.t - a.t);
@@ -952,7 +956,7 @@ function viewWalk(u) {
     <div class="card-head"><h3>산책 일지</h3><span class="small muted">${u.walkLog.length}번</span></div>
     ${log.length ? `<ul class="walk-log">${log.map(w => {
       const sv = SOUVENIRS.find(s => s.id === w.souvenir);
-      return `<li><span class="wl-emoji" aria-hidden="true">${sv ? sv.emoji : '🐾'}</span><div><span class="li-sub">${fmtDateTime(w.t)} · ${w.place}</span><p>${esc(w.story)}</p><span class="li-sub">${sv ? sv.name + ' · ' : ''}코인 +${w.coins}</span></div></li>`;
+      return `<li><span class="wl-emoji" aria-hidden="true">${sv ? sv.emoji : '🐾'}</span><div><span class="li-sub">${fmtDateTime(w.t)} · ${esc(w.place)}</span><p>${esc(w.story)}</p><span class="li-sub">${sv ? sv.name + ' · ' : ''}코인 +${w.coins}</span></div></li>`;
     }).join('')}</ul>` : '<p class="empty">아직 산책 기록이 없어요.</p>'}
   </section>`;
 }
@@ -1058,7 +1062,7 @@ function viewRecord(u) {
       <label class="btn btn-ghost btn-sm" role="button" tabindex="0">📷 사진 기록<input type="file" accept="image/*" hidden data-change="meal-photo"></label>
     </div>` : ''}
     ${meals.length ? `<ul class="list meal-list">${meals.slice().reverse().map(m => `<li>
-      ${m.photo ? `<img class="meal-photo" src="${m.photo}" alt="식사 사진">` : `<span class="li-icon tag-${m.tag}" aria-hidden="true">${MEAL_TAGS[m.tag].emoji}</span>`}
+      ${safePhoto(m.photo) ? `<img class="meal-photo" src="${safePhoto(m.photo)}" alt="식사 사진">` : `<span class="li-icon tag-${m.tag}" aria-hidden="true">${MEAL_TAGS[m.tag].emoji}</span>`}
       <span class="li-main"><span class="li-title">${esc(m.name || MEAL_TAGS[m.tag].name)}</span><span class="li-sub">${fmtDateTime(m.t)} · ${MEAL_TAGS[m.tag].name}${m.kcal ? ` · ${fmtInt(m.kcal)}kcal` : ''}</span></span>
       ${isToday ? `<button class="icon-btn" data-action="meal-del" data-t="${m.t}" aria-label="이 기록 지우기">✕</button>` : ''}
     </li>`).join('')}</ul>` : `<p class="empty">${isToday ? '오늘 식단 기록이 아직 없어요.' : '이날 식단 기록이 없어요.'}</p>`}
@@ -1308,7 +1312,7 @@ function viewSettings(u) {
   <section class="card">
     <div class="card-head"><h3>알림</h3></div>
     <label class="switch-row"><span><b>운동 알림</b><span class="small muted">그날 운동을 안 했으면 정한 시각에 알려줘요. 앱이 열려 있을 때는 정확히, 설치한 앱(크롬)에서는 닫혀 있어도 브라우저가 정한 때에 알려줄 수 있어요</span></span><input type="checkbox" class="switch" data-change="notify"${s.notify ? ' checked' : ''}></label>
-    ${s.notify ? `<label class="field" style="margin-top:10px"><span>알림 시각</span><input type="time" value="${s.notifyAt}" data-change="notify-at"></label>` : ''}
+    ${s.notify ? `<label class="field" style="margin-top:10px"><span>알림 시각</span><input type="time" value="${esc(s.notifyAt)}" data-change="notify-at"></label>` : ''}
   </section>
   ${restCard(u)}
   ${installCard()}
@@ -1592,7 +1596,7 @@ const featureActions = {
     Sound.play(sv.rank === 'legend' ? 'legend' : 'coin');
     if (RANK_ORDER.indexOf(sv.rank) >= 2) confetti(50);
     openModal(`<div class="modal-art">${sv.emoji}</div>
-      <h3>${w.place} 산책 이야기</h3>
+      <h3>${esc(w.place)} 산책 이야기</h3>
       <p class="story">“${esc(w.story)}”</p>
       <p>기념품 <b>${sv.name}</b> ${rankBadge(sv.rank)}<br>코인 +${w.coins}</p>
       <div class="modal-actions two"><button class="btn btn-ghost" data-action="close-modal">확인</button><button class="btn btn-primary" data-action="modal-nav" data-to="dex">도감 보기</button></div>`);
@@ -1913,20 +1917,95 @@ const BACKUP_VERSION = 1;
 function backupPayload(u) {
   return { kind: BACKUP_KIND, version: BACKUP_VERSION, app: '트윈핏 Twinfit', exportedAt: new Date().toISOString(), user: u };
 }
+/* 백업 파일은 밖에서 들어온 것이라 그대로 믿지 않아요 (2026-12-12 보안 점검)
+   누가 고친 백업 파일을 받아서 가져오면, 그 안의 글자가 화면 HTML 에 그대로 들어가 스크립트가 돌 수 있었어요.
+   - __proto__·constructor·prototype 키는 버려요 (객체의 프로토타입을 바꾸지 못하게)
+   - 사진 칸(photo·proof)은 data:image 주소만 남겨요
+   - 자유롭게 쓴 글(일기·식사 이름·그룹 이름과 소개·산책 이야기)은 화면에 그릴 때 esc() 로 막으니 길이만 줄여요
+   - 그 밖의 글자에서는 HTML 을 만들 수 있는 < > " ' ` 를 지워요 (아이디·카탈로그 id 에는 원래 없는 글자예요)
+   - 숫자 칸은 숫자로 맞추고, 카탈로그에 없는 식사 태그·스킨·배경은 버려요 (화면이 오류로 멈추지 않게) */
+const BACKUP_MAX_BYTES = 20 * 1024 * 1024; // 사진 40장을 넣어도 2MB 안팎이에요
+const IMPORT_BAD_KEYS = ['__proto__', 'constructor', 'prototype'];
+const IMPORT_FREE_TEXT = ['diary.*.text', 'diary.*.a', 'diary.*.q', 'meals.*.name', 'walkLog.*.story', 'raids.myGroup.name', 'raids.myGroup.intro', 'friends.invitedBy'];
+const IMPORT_TEXT_MAX = 2000;
+const HTML_CHARS = /[<>"'`]/g;
+const HTML_CHAR = /[<>"'`]/;
+function cleanImported(v, path = '', depth = 0) {
+  if (depth > 24) return undefined;
+  if (Array.isArray(v)) {
+    const p = path ? path + '.*' : '*';
+    return v.map(x => cleanImported(x, p, depth + 1)).filter(x => x !== undefined);
+  }
+  if (v && typeof v === 'object') {
+    const out = {};
+    Object.keys(v).forEach(k => {
+      if (IMPORT_BAD_KEYS.includes(k) || HTML_CHAR.test(k)) return;
+      const x = k === 'photo' || k === 'proof' ? (safePhoto(v[k]) || undefined) : cleanImported(v[k], path ? `${path}.${k}` : k, depth + 1);
+      if (x !== undefined) out[k] = x;
+    });
+    return out;
+  }
+  if (typeof v === 'string') return (IMPORT_FREE_TEXT.includes(path) ? v : v.replace(HTML_CHARS, '')).slice(0, IMPORT_TEXT_MAX);
+  if (typeof v === 'number') return Number.isFinite(v) ? v : 0;
+  if (typeof v === 'boolean' || v === null) return v;
+  return undefined;
+}
+const IMPORT_ARRAYS = ['weightLog', 'workouts', 'skins', 'bgs', 'gachaLog', 'meals', 'diary', 'seasonItems', 'walkLog'];
+const IMPORT_OBJECTS = ['inventory', 'water', 'attend', 'quests', 'ads', 'seasonPass', 'purchases', 'souvenirs', 'dex', 'roomPos', 'settings', 'league', 'expDay', 'friends', 'stage', 'rivals', 'raids', 'rest', 'guide'];
+const IMPORT_COUNTERS = ['coins', 'blankets', 'shards', 'shields', 'pity', 'exp', 'lvRewarded', 'spentKRW'];
+/** 값의 종류가 틀린 칸은 지워서 normalizeUser 가 기본값으로 채우게 하고, 숫자·카탈로그 값을 맞춰요 */
+function fixImportedTypes(u) {
+  IMPORT_ARRAYS.forEach(k => { if (u[k] !== undefined && !Array.isArray(u[k])) delete u[k]; });
+  IMPORT_OBJECTS.forEach(k => { if (u[k] !== undefined && (!u[k] || typeof u[k] !== 'object' || Array.isArray(u[k]))) delete u[k]; });
+  IMPORT_COUNTERS.forEach(k => { if (u[k] !== undefined) u[k] = Math.max(0, Number(u[k]) || 0); });
+  if (u.walk !== undefined && (u.walk === null || typeof u.walk !== 'object' || !Number.isFinite(u.walk.startedAt))) u.walk = null;
+  if (u.inventory) Object.keys(u.inventory).forEach(k => { u.inventory[k] = Math.max(0, Math.floor(Number(u.inventory[k]) || 0)); });
+  if (u.workouts) {
+    u.workouts = u.workouts.filter(w => w && typeof w === 'object' && Number.isFinite(w.t) && Number.isFinite(w.sec) && w.sec >= 0);
+    u.workouts.forEach(w => { ['kcal', 'coins', 'exp'].forEach(k => { if (w[k] !== undefined) w[k] = Number(w[k]) || 0; }); if (typeof w.type !== 'string') w.type = 'walk'; });
+  }
+  if (u.meals) u.meals = u.meals.filter(m => m && Number.isFinite(m.t) && MEAL_TAGS[m.tag]);
+  if (u.diary) u.diary = u.diary.filter(d => d && Number.isFinite(d.t));
+  if (u.walkLog) u.walkLog = u.walkLog.filter(w => w && Number.isFinite(w.t));
+  if (u.skins) { u.skins = u.skins.filter(id => skinById(id)); if (!u.skins.includes('basic')) u.skins.unshift('basic'); }
+  if (u.skin !== undefined && !skinById(u.skin)) u.skin = 'basic';
+  if (u.bgs) u.bgs = u.bgs.filter(id => bgById(id));
+  if (u.bg !== undefined && u.bg !== 'auto' && !bgById(u.bg)) u.bg = 'auto';
+  if (u.raids && u.raids.myGroup && !GROUP_EMBLEMS.includes(u.raids.myGroup.emblem)) u.raids.myGroup.emblem = GROUP_EMBLEMS[0];
+  const s = u.settings;
+  if (s) {
+    ['sfx', 'bgm'].forEach(k => { if (s[k] !== undefined) s[k] = clamp(Number(s[k]) || 0, 0, 1); });
+    if (s.notifyAt !== undefined && !/^\d{2}:\d{2}$/.test(s.notifyAt)) s.notifyAt = '19:00';
+    if (s.height != null && !(Number.isFinite(s.height) && s.height >= 100 && s.height <= 250)) s.height = null;
+    if (s.bmiMode !== undefined && !['shape', 'progress', 'number'].includes(s.bmiMode)) s.bmiMode = 'number';
+  }
+}
 /** 백업 파일 글자를 읽어서 사용자 데이터를 돌려줘요. 잘못된 파일이면 이유를 담은 Error 를 던져요. */
 function parseBackup(text) {
+  if (typeof text !== 'string' || text.length > BACKUP_MAX_BYTES) throw new Error('백업 파일이 너무 커요. 트윈핏에서 내보낸 파일인지 확인해 주세요.');
   let data;
   try { data = JSON.parse(text); } catch (e) { throw new Error('백업 파일을 읽지 못했어요. 트윈핏에서 내보낸 .json 파일인지 확인해 주세요.'); }
-  if (!data || data.kind !== BACKUP_KIND || !data.user) throw new Error('트윈핏 백업 파일이 아니에요.');
+  if (!data || data.kind !== BACKUP_KIND || !data.user || typeof data.user !== 'object' || Array.isArray(data.user)) throw new Error('트윈핏 백업 파일이 아니에요.');
   if (data.version > BACKUP_VERSION) throw new Error('더 새 버전의 트윈핏에서 만든 파일이에요. 앱을 새로 고친 뒤 다시 해 주세요.');
-  const u = JSON.parse(JSON.stringify(data.user));
-  if (typeof u.id !== 'string' || !u.id) throw new Error('백업 파일에 아이디가 없어요.');
+  // 아이디는 거르기 전에 확인해요. 글자를 지워서 받아 주면 아이디가 바뀌어서 예전 비밀번호 해시(아이디가 들어가요)가 안 맞아요
+  if (!validId(data.user.id)) throw new Error('백업 파일의 아이디가 올바르지 않아요.');
+  const u = cleanImported(data.user);
   if (![u.startWeight, u.targetWeight, u.currentWeight].every(validWeight)) throw new Error('백업 파일의 체중 값이 올바르지 않아요.');
   if (!Array.isArray(u.weightLog) || !Array.isArray(u.workouts)) throw new Error('백업 파일의 기록이 망가져 있어요.');
+  fixImportedTypes(u);
+  u.weightLog = u.weightLog.filter(d => d && Number.isFinite(d.t) && validWeight(d.w));
+  if (!u.weightLog.length) u.weightLog = [{ t: Date.now(), w: u.currentWeight }];
+  if (u.pwHash != null && !validPwHash(u.pwHash)) delete u.pwHash;
   u.active = null; // 진행 중이던 운동은 되살리지 않아요
   u.stageRun = null; // 진행 중이던 스테이지도요
   normalizeUser(u);
-  return { user: u, exportedAt: data.exportedAt };
+  const exportedAt = typeof data.exportedAt === 'string' && Number.isFinite(Date.parse(data.exportedAt)) ? data.exportedAt : null;
+  return { user: u, exportedAt };
+}
+/** 파일 칸에서 고른 백업 파일을 읽어요. 너무 큰 파일은 읽기 전에 거절해요 */
+async function readBackupFile(file) {
+  if (file.size > BACKUP_MAX_BYTES) throw new Error('백업 파일이 너무 커요. 트윈핏에서 내보낸 파일인지 확인해 주세요.');
+  return parseBackup(await readFileText(file));
 }
 function backupCard(u) {
   const last = u.lastBackup ? fmtDateLong(u.lastBackup) : null;
@@ -1982,12 +2061,13 @@ Object.assign(featureChanges, {
     const cur = me();
     if (cur.isDemo) { toast('체험 계정에는 가져올 수 없어요. 회원가입한 뒤 가져와 주세요.'); return; }
     let b;
-    try { b = parseBackup(await readFileText(file)); } catch (e) { toast(e.message); return; }
+    try { b = await readBackupFile(file); } catch (e) { toast(e.message); return; }
     confirmModal({
       art: '📥', title: '백업 파일로 바꿀까요?',
       text: `<b>${esc(cur.id)}</b> 계정의 지금 기록을 백업 파일(${esc(b.user.id)}, ${b.exportedAt ? fmtDateLong(Date.parse(b.exportedAt)) : '날짜 모름'})의 기록으로 바꿔요. 지금 기록은 사라지고 되돌릴 수 없어요. 아이디와 비밀번호는 그대로예요.`,
       ok: '바꾸기', okClass: 'btn-danger', cancel: '그만두기',
       onOk: () => {
+        if (me() !== cur) return; // 그사이 다른 탭에서 로그아웃했거나 계정이 바뀌었어요
         const u = Object.assign(b.user, { id: cur.id, pwHash: cur.pwHash });
         delete u.isDemo;
         db.users[cur.id] = u;
@@ -2003,15 +2083,18 @@ Object.assign(featureChanges, {
     el.value = '';
     if (!file) return;
     let b;
-    try { b = parseBackup(await readFileText(file)); } catch (e) { toast(e.message); return; }
+    try { b = await readBackupFile(file); } catch (e) { toast(e.message); return; }
     const id = b.user.id;
-    if (b.user.isDemo || id === DEMO_ID) { toast('체험 계정 백업은 되살릴 수 없어요.'); return; }
-    if (db.users[id]) { toast(`'${id}' 계정이 이미 있어요. 로그인한 뒤 설정 → 기록 백업에서 가져와 주세요.`); return; }
+    if (b.user.isDemo || id.toLowerCase() === DEMO_ID) { toast('체험 계정 백업은 되살릴 수 없어요.'); return; }
+    // 비밀번호 확인값이 없으면 되살린 뒤 아무도 로그인할 수 없어요
+    if (!validPwHash(b.user.pwHash)) { toast('백업 파일의 비밀번호 정보가 올바르지 않아요. 트윈핏에서 내보낸 파일인지 확인해 주세요.'); return; }
+    if (userById(id)) { toast(`'${id}' 계정이 이미 있어요. 로그인한 뒤 설정 → 기록 백업에서 가져와 주세요.`); return; }
     confirmModal({
       art: '📂', title: `'${esc(id)}' 계정을 되살릴까요?`,
       text: `${b.exportedAt ? fmtDateLong(Date.parse(b.exportedAt)) + '에 ' : ''}백업한 기록으로 이 브라우저에 계정을 만들어요. 다음부터는 백업할 때 쓰던 비밀번호로 로그인해요.`,
       ok: '되살리기', cancel: '그만두기',
       onOk: () => {
+        if (userById(id)) { toast(`'${id}' 계정이 이미 있어요.`); return; } // 그사이 다른 탭에서 같은 아이디가 생겼어요
         db.users[id] = b.user;
         db.session = id;
         state.lastStage = null;

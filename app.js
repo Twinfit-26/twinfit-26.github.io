@@ -71,16 +71,23 @@ const CAT_COLORS = {
 let db = loadDB();
 
 function loadDB() {
+  let raw = null;
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const data = JSON.parse(raw);
-      if (data && typeof data.users === 'object') {
-        Object.values(data.users).forEach(normalizeUser);
+      if (data && data.users && typeof data.users === 'object' && !Array.isArray(data.users)) {
+        // 계정 하나가 망가져도 다른 계정까지 지워지지 않게 하나씩 고쳐요 (예전에는 하나만 망가져도 전부 새로 시작해서 다음 저장 때 모두 사라졌어요)
+        Object.keys(data.users).forEach(id => {
+          try { normalizeUser(data.users[id]); } catch (e) { console.error(`'${id}' 계정 기록을 고치지 못했어요`, e); }
+        });
+        if (data.session && !Object.prototype.hasOwnProperty.call(data.users, data.session)) data.session = null;
         return data;
       }
     }
-  } catch (e) { console.error('저장소를 읽지 못했어요', e); /* 저장소를 못 쓰면 새로 시작 */ }
+  } catch (e) { console.error('저장소를 읽지 못했어요', e); }
+  // 읽지 못한 기록은 지우기 전에 다른 키에 남겨 둬요 (나중에 되살릴 수 있게)
+  if (raw) { try { localStorage.setItem(STORAGE_KEY + '.broken', raw); } catch (e) { /* 저장소가 가득 찼어요 */ } }
   return { users: {}, session: null };
 }
 function saveDB() {
@@ -95,7 +102,14 @@ function normalizeUser(u) {
   if (u.active === undefined) u.active = null;
   normalizeExtra(u); // features.js: 재화·스킨·퀘스트·기록 등 새 칸
 }
-const me = () => (db.session && db.users[db.session]) || null;
+/* 아이디로 계정 찾기. db.users 는 보통 객체라서 'constructor'·'toString' 같은 이름이면
+   Object 의 기본 속성이 잡혀요. 그래서 진짜로 저장한 계정(자기 속성)만 돌려줘요 (2026-12-12 보안 점검) */
+const userById = id => (typeof id === 'string' && Object.prototype.hasOwnProperty.call(db.users, id) ? db.users[id] : null);
+const me = () => (db.session && userById(db.session)) || null;
+// 아이디 규칙: 회원가입·백업 되살리기가 같은 규칙을 써요. __proto__ 같은 이름은 저장소를 망가뜨려서 막아요.
+const ID_RE = /^[A-Za-z0-9_가-힣]{2,20}$/;
+const RESERVED_IDS = ['__proto__', 'constructor', 'prototype'];
+const validId = id => typeof id === 'string' && ID_RE.test(id) && !RESERVED_IDS.includes(id);
 
 function newUser(id, pwHash, start, target) {
   const t = now();
@@ -135,17 +149,47 @@ function makeDemoUser() {
   return u;
 }
 
-// 브라우저 안에서만 쓰는 간단한 비밀번호 해시 (진짜 서버 보안은 아니에요)
-async function hashPw(id, pw) {
+/* 비밀번호 해시 (브라우저 안에서만 쓰는 것이라 진짜 서버 보안은 아니에요)
+   - 새 형식(2026-12-12): 'pbkdf2$반복횟수$소금$해시'. 계정마다 다른 소금(salt)을 넣고 20만 번 반복해서,
+     백업 파일이 새어 나가도 짧은 비밀번호를 금방 알아내지 못하게 해요.
+   - 예전 형식(SHA-256 한 번, 또는 crypto.subtle 이 없을 때의 'x…')도 그대로 로그인돼요.
+     예전 형식으로 로그인에 성공하면 새 형식으로 바꿔 저장해요 (forms.login). */
+const PW_ITER = 200000;
+const PW_ITER_MAX = 1000000; // 백업 파일에 터무니없이 큰 반복 횟수를 넣어 앱을 멈추게 하는 것을 막아요
+const PW_HASH_RE = /^(?:[0-9a-f]{64}|x[0-9a-f]{1,8}|pbkdf2\$\d{4,7}\$[0-9a-f]{32}\$[0-9a-f]{64})$/;
+const validPwHash = h => typeof h === 'string' && PW_HASH_RE.test(h);
+const hasSubtle = () => !!(window.crypto && crypto.subtle);
+const toHex = buf => Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
+async function pbkdf2Hex(pw, salt, iter) {
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(pw), 'PBKDF2', false, ['deriveBits']);
+  return toHex(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: iter }, key, 256));
+}
+function djb2Pw(id, pw) {
   const text = `hellnyang:${id}:${pw}`;
-  if (window.crypto && crypto.subtle) {
-    const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
-    return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
-  }
   let h = 5381;
   for (let i = 0; i < text.length; i++) h = ((h << 5) + h + text.charCodeAt(i)) | 0;
   return 'x' + (h >>> 0).toString(16);
 }
+async function legacyHashPw(id, pw) {
+  if (!hasSubtle()) return djb2Pw(id, pw);
+  return toHex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`hellnyang:${id}:${pw}`)));
+}
+async function hashPw(id, pw) {
+  if (!hasSubtle()) return djb2Pw(id, pw); // http://192.168… 처럼 안전하지 않은 주소에서는 crypto.subtle 이 없어요
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  return `pbkdf2$${PW_ITER}$${toHex(salt)}$${await pbkdf2Hex(pw, salt, PW_ITER)}`;
+}
+async function verifyPw(stored, id, pw) {
+  if (!validPwHash(stored)) return false;
+  if (stored[0] === 'x') return djb2Pw(id, pw) === stored;
+  if (!stored.startsWith('pbkdf2$')) return hasSubtle() && (await legacyHashPw(id, pw)) === stored;
+  const [, iterText, saltHex, want] = stored.split('$');
+  const iter = Number(iterText);
+  if (!hasSubtle() || iter < 1000 || iter > PW_ITER_MAX) return false;
+  const salt = new Uint8Array(saltHex.match(/../g).map(h => parseInt(h, 16)));
+  return (await pbkdf2Hex(pw, salt, iter)) === want;
+}
+const needsRehash = stored => hasSubtle() && !String(stored).startsWith('pbkdf2$');
 
 /* ---------------------------------------------------------
    3. 계산 도우미
@@ -445,9 +489,32 @@ function go(view) {
 }
 window.addEventListener('hashchange', route);
 
+/* 화면 그리기. 기록이 망가져서 화면 하나가 오류를 내도 앱 전체가 하얗게 멈추지 않게,
+   오류가 나면 '문제가 생겼어요' 칸을 대신 보여주고 백업·로그아웃을 할 수 있게 해요 (2026-12-12) */
 function render() {
   clearInterval(tickTimer);
   tickTimer = null;
+  try { renderView(); }
+  catch (err) { renderCrash(err); }
+}
+function renderCrash(err) {
+  console.error('화면을 그리지 못했어요', err);
+  const u = me();
+  const el = document.getElementById('view');
+  el.innerHTML = `<section class="card crash-card" role="alert">
+      <div class="modal-art" aria-hidden="true">🙀</div>
+      <h3>화면을 그리다 문제가 생겼어요</h3>
+      <p class="small muted">기록 일부가 망가졌을 수 있어요. 홈으로 가 보거나, 혹시 모르니 기록을 백업해 두세요.</p>
+      <div class="action-row even">
+        ${u && state.view !== 'home' ? '<button class="btn btn-primary" data-nav="home">홈으로</button>' : ''}
+        ${u ? '<button class="btn btn-secondary" data-action="export-data">📤 기록 백업</button><button class="btn btn-ghost" data-action="logout">로그아웃</button>' : '<button class="btn btn-primary" data-action="reload-app">다시 열기</button>'}
+      </div>
+    </section>`;
+  el.classList.toggle('no-tabbar', !u);
+  state.prevView = null;
+  try { renderTabbar(u); } catch (e) { document.getElementById('tabbar').hidden = true; }
+}
+function renderView() {
   const u = me();
   if (!u) state.view = 'auth';
   if (u) syncDay(u);
@@ -741,7 +808,7 @@ function workoutList(list) {
     return `<li>
       <span class="li-icon tone-${ex.id}" aria-hidden="true">${exArt(ex)}</span>
       <span class="li-main"><span class="li-title">${ex.name}${w.verified ? ' <span class="verified">✓ 인증</span>' : ''}</span><span class="li-sub">${fmtDateTime(w.t)} · ${fmtDuration(w.sec)} · ${fmtInt(w.kcal)}kcal</span></span>
-      ${w.proof ? `<img class="proof-thumb" src="${w.proof}" alt="운동 인증 사진">` : ''}
+      ${safePhoto(w.proof) ? `<img class="proof-thumb" src="${safePhoto(w.proof)}" alt="운동 인증 사진">` : ''}
       <span class="li-right">+${fmtInt(w.coins)}</span>
     </li>`;
   }).join('')}</ul>`;
@@ -1285,6 +1352,7 @@ const actions = {
   'close-modal': () => closeModal(),
   'modal-ok': () => { const fn = modalOk; closeModal(); if (fn) fn(); },
   'modal-nav': el => { closeModal(); go(el.dataset.to); },
+  'reload-app': () => location.reload(),
 };
 Object.assign(actions, featureActions); // features.js 의 버튼 동작
 
@@ -1296,8 +1364,9 @@ const forms = {
     const id = f.elements.uid.value.trim();
     const pw = f.elements.pw.value;
     if (!id || !pw) return showError(f, '아이디와 비밀번호를 입력해 주세요.');
-    const u = db.users[id];
-    if (!u || u.isDemo || u.pwHash !== await hashPw(id, pw)) return showError(f, '아이디 또는 비밀번호가 맞지 않아요.');
+    const u = userById(id);
+    if (!u || u.isDemo || !(await verifyPw(u.pwHash, id, pw))) return showError(f, '아이디 또는 비밀번호가 맞지 않아요.');
+    if (needsRehash(u.pwHash)) u.pwHash = await hashPw(id, pw); // 예전 해시는 로그인할 때 새 형식으로 바꿔요
     db.session = id;
     state.lastStage = null;
     saveDB();
@@ -1311,13 +1380,16 @@ const forms = {
     const pw = el.pw.value;
     const start = round1(parseFloat(el.start.value));
     const target = round1(parseFloat(el.target.value));
-    if (!/^[A-Za-z0-9_가-힣]{2,20}$/.test(id)) return showError(f, '아이디는 영문·숫자·한글·_ 로 2~20자예요.');
-    if (id.toLowerCase() === DEMO_ID || db.users[id]) return showError(f, '이미 사용 중인 아이디예요.');
+    if (!ID_RE.test(id)) return showError(f, '아이디는 영문·숫자·한글·_ 로 2~20자예요.');
+    if (!validId(id)) return showError(f, '쓸 수 없는 아이디예요. 다른 아이디로 정해 주세요.');
+    if (id.toLowerCase() === DEMO_ID || userById(id)) return showError(f, '이미 사용 중인 아이디예요.');
     if (pw.length < 4) return showError(f, '비밀번호는 4자 이상으로 정해 주세요.');
     if (pw !== el.pw2.value) return showError(f, '비밀번호 확인이 일치하지 않아요.');
     if (!validWeight(start) || !validWeight(target)) return showError(f, '몸무게는 20~300kg 사이 숫자로 입력해 주세요.');
     if (target >= start) return showError(f, '목표 몸무게는 현재 몸무게보다 가벼워야 해요.');
-    db.users[id] = newUser(id, await hashPw(id, pw), start, target);
+    const pwHash = await hashPw(id, pw);
+    if (userById(id)) return showError(f, '이미 사용 중인 아이디예요.'); // 해시를 만드는 동안 다른 탭에서 같은 아이디로 가입했을 때
+    db.users[id] = newUser(id, pwHash, start, target);
     db.session = id;
     state.lastStage = null;
     saveDB();
@@ -1388,10 +1460,24 @@ document.addEventListener('click', e => {
   if (fn) fn(el, e);
 });
 document.addEventListener('submit', e => {
-  const fn = forms[e.target.dataset.form];
+  const f = e.target, fn = forms[f.dataset.form];
   if (!fn) return;
   e.preventDefault();
-  fn(e.target);
+  // 로그인·가입처럼 기다리는 폼은 끝날 때까지 다시 누를 수 없게 해요 (두 번 가입되거나 겹쳐 저장되지 않게)
+  if (f.dataset.busy) return;
+  const r = fn(f);
+  if (r && typeof r.then === 'function') {
+    f.dataset.busy = '1';
+    r.catch(err => { console.error(err); showError(f, '처리하지 못했어요. 다시 해 주세요.'); }).finally(() => { delete f.dataset.busy; });
+  }
+});
+/* 같은 브라우저에서 트윈핏을 탭 두 개로 열었을 때: 다른 탭이 저장하면 이 탭도 새 기록을 읽어요.
+   그러지 않으면 예전 기록을 든 탭이 저장하면서 다른 탭의 구매·운동 기록을 덮어써 버려요 (2026-12-12) */
+window.addEventListener('storage', e => {
+  if (e.key !== STORAGE_KEY && e.key !== null) return; // null: 저장소를 통째로 지웠을 때
+  db = loadDB();
+  if (document.getElementById('modal-root').childElementCount) closeModal();
+  route();
 });
 document.addEventListener('input', e => {
   const el = e.target.closest('[data-filter]');

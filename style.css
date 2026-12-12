@@ -1050,7 +1050,7 @@ img.full-belly { transform: scaleX(1.12); transform-origin: 50% 100%; animation:
 /* 처음 안내 (튜토리얼) */
 #tour-root { position: fixed; inset: 0; z-index: 45; }
 .tour-block { position: absolute; inset: 0; }
-.tour-hole { position: fixed; border-radius: 18px; box-shadow: 0 0 0 9999px rgba(40, 26, 20, .58); pointer-events: none; transition: all .25s ease; outline: 3px solid rgba(255, 255, 255, .85); }
+.tour-hole { position: fixed; border-radius: 18px; box-shadow: 0 0 0 9999px rgba(40, 26, 20, .58); pointer-events: none; outline: 3px solid rgba(255, 255, 255, .85); } /* 스크롤할 때 바로 따라가야 해서 transition 은 두지 않아요 */
 .tour-tip { position: fixed; left: 50%; transform: translateX(-50%); width: min(92vw, 380px); background: var(--surface); border-radius: 20px; padding: 16px 18px 12px; box-shadow: 0 14px 40px rgba(0, 0, 0, .3); animation: fade .2s ease; }
 .tour-tip.above { transform: translate(-50%, -100%); }
 .tour-tip h3 { font-size: 20px; margin: 2px 0 4px; }
@@ -1556,3 +1556,7 @@ body.tour-free #tabbar { z-index: 46; }
   body, [data-theme="dark"] body { background-image: none; background-color: var(--bg); }
 }
 .backup-card, .guide-card { scroll-margin-top: 16px; }
+
+/* 화면 오류 칸 (render 가 실패했을 때, app.js renderCrash) */
+.crash-card { text-align: center; margin-top: 24px; }
+.crash-card .action-row { margin-top: 14px; }

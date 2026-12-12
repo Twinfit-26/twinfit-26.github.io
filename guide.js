@@ -209,6 +209,8 @@ function nextStep() {
 function clearTourRoot() {
   const root = document.getElementById('tour-root');
   if (root) root.remove();
+  tourPlace.el = null; tourPlace.scrolledFor = null; // 다시 그리면 짚을 곳을 다시 화면 가운데로 옮겨요
+  if (tourPlace.ro) tourPlace.ro.disconnect();
   const app = document.getElementById('app');
   if (app) app.inert = false;
   const view = document.getElementById('view');
@@ -266,9 +268,12 @@ function drawTour() {
     if (tour.tries++ < 12) { setTimeout(drawTour, 120); return; }
     if (s.do) { nextStep(); return; } // 짚을 곳이 끝내 없으면 넘어가요
   }
-  if (el && !el.closest('#tabbar')) el.scrollIntoView({ block: 'center' });
-  const pad = 6, r = el ? el.getBoundingClientRect() : null;
-  const hole = r ? { x: r.left - pad, y: r.top - pad, w: r.width + pad * 2, h: r.height + pad * 2 } : null;
+  // 짚을 곳을 화면 가운데로 옮기는 건 단계가 바뀔 때 한 번만이에요.
+  // (예전에는 다시 그릴 때마다 옮겨서, 사용자가 화면을 내리면 다시 끌려 올라갔어요)
+  const key = `${g.id}:${tour.i}`;
+  const firstDraw = tourPlace.scrolledFor !== key;
+  if (el && firstDraw && !el.closest('#tabbar')) el.scrollIntoView({ block: 'center' });
+  tourPlace.scrolledFor = key;
   let root = document.getElementById('tour-root');
   if (!root) { root = document.createElement('div'); root.id = 'tour-root'; document.body.appendChild(root); }
   // 말하기 단계는 뒤 화면을 막고, 해보기 단계는 짚은 곳만 열어요. 기능 안내(free)는 하단 탭을 막지 않아요
@@ -278,22 +283,13 @@ function drawTour() {
   document.body.classList.toggle('tour-free', free); // 하단 탭을 어두운 막 위로 올려요 (style.css)
   const skippable = !g.must || tour.replay;
   const total = g.steps.length;
-  const tb = document.getElementById('tabbar');
-  const tbH = free && tb && !tb.hidden ? tb.getBoundingClientRect().height : 0;
-  const H = window.innerHeight - tbH, W = window.innerWidth;
-  const below = !hole || hole.y + hole.h + 210 < H;
-  const tipTop = !hole ? Math.max(12, H / 2 - 120) : below ? hole.y + hole.h + 12 : Math.max(12, hole.y - 12);
-  const full = tbH ? ` style="bottom:${tbH}px"` : '';
-  const blocks = !hole ? `<div class="tour-block dim"${full}></div>`
-    : s.do ? [ // 구멍 둘레 네 조각만 막아서 짚은 곳은 직접 누를 수 있어요
-      `left:0;top:0;width:${W}px;height:${Math.max(0, hole.y)}px`,
-      `left:0;top:${hole.y + hole.h}px;width:${W}px;height:${Math.max(0, H - hole.y - hole.h)}px`,
-      `left:0;top:${hole.y}px;width:${Math.max(0, hole.x)}px;height:${hole.h}px`,
-      `left:${hole.x + hole.w}px;top:${hole.y}px;width:${Math.max(0, W - hole.x - hole.w)}px;height:${hole.h}px`,
-    ].map(st => `<div class="tour-block part" style="${st}"></div>`).join('') : `<div class="tour-block"${full}></div>`;
+  // 막·구멍·말풍선의 자리는 placeTour 가 정해요 (화면을 움직이면 다시 정해요)
+  const blocks = !el ? '<div class="tour-block dim"></div>'
+    : s.do ? '<div class="tour-block part"></div>'.repeat(4) // 구멍 둘레 네 조각만 막아서 짚은 곳은 직접 누를 수 있어요
+    : '<div class="tour-block"></div>';
   root.innerHTML = `${blocks}
-    ${hole ? `<div class="tour-hole${s.do ? ' do' : ''}" style="left:${hole.x}px;top:${hole.y}px;width:${hole.w}px;height:${hole.h}px"></div>` : ''}
-    <div class="tour-tip${below ? '' : ' above'}" role="dialog" aria-modal="${!s.do && !free}" aria-labelledby="tour-title" style="top:${tipTop}px">
+    ${el ? `<div class="tour-hole${s.do ? ' do' : ''}"></div>` : ''}
+    <div class="tour-tip" role="dialog" aria-modal="${!s.do && !free}" aria-labelledby="tour-title">
       <div class="tour-who"><span class="tour-ava" aria-hidden="true">${catSVG(2, { crop: true, skin: equippedSkin(u) })}</span>
         <div><b id="tour-title">헬냥이</b><span class="tour-step num">${g.emoji} ${g.name} · ${tour.i + 1} / ${total}</span></div></div>
       <p>${s.say}</p>
@@ -302,9 +298,80 @@ function drawTour() {
         ${s.do ? '<span class="tour-do">👆 반짝이는 곳을 눌러 봐요</span>' : `<button class="btn btn-primary btn-sm" data-tour="next">${tour.i === total - 1 ? '좋아요' : '다음'}</button>`}
       </div>
     </div>`;
+  tourPlace.el = el;
+  tourPlace.free = free;
+  placeTour();
+  if (el && firstDraw && !el.closest('#tabbar')) fitTallTarget(el, root.querySelector('.tour-tip'));
+  watchTourTarget(el);
   const nb = root.querySelector('[data-tour="next"]');
-  if (nb) nb.focus();
+  if (nb) nb.focus({ preventScroll: true });
 }
+
+/* 강조 창 자리 맞추기 (2026-12-12 버그 수정)
+   예전에는 그릴 때 한 번만 자리를 재서, 화면을 내리거나(스크롤) 화면이 들어오는 움직임·이미지 로딩으로
+   칸이 움직이면 강조 창이 엉뚱한 곳에 남았어요. 이제 화면이 움직일 때마다 짚은 곳의 지금 자리로 다시 맞춰요. */
+const tourPlace = { el: null, free: false, scrolledFor: null, raf: 0, ro: null };
+function placeTour() {
+  tourPlace.raf = 0;
+  const root = document.getElementById('tour-root');
+  if (!root || tour.i < 0) return;
+  const el = tourPlace.el;
+  if (el && !document.contains(el)) { requestAnimationFrame(drawTour); return; } // 화면을 새로 그려서 짚을 곳이 바뀌었어요
+  const tb = document.getElementById('tabbar');
+  const tbH = tourPlace.free && tb && !tb.hidden ? tb.getBoundingClientRect().height : 0;
+  const H = window.innerHeight - tbH, W = window.innerWidth;
+  const pad = 6, r = el ? el.getBoundingClientRect() : null;
+  const hole = r ? { x: r.left - pad, y: r.top - pad, w: r.width + pad * 2, h: r.height + pad * 2 } : null;
+  const set = (node, box) => { if (node) Object.assign(node.style, box); };
+  set(root.querySelector('.tour-hole'), hole ? { left: hole.x + 'px', top: hole.y + 'px', width: hole.w + 'px', height: hole.h + 'px' } : {});
+  const parts = root.querySelectorAll('.tour-block.part');
+  if (parts.length === 4 && hole) {
+    const top = Math.max(0, hole.y), bottom = Math.max(top, Math.min(H, hole.y + hole.h));
+    [
+      { left: '0px', top: '0px', width: W + 'px', height: top + 'px' },
+      { left: '0px', top: bottom + 'px', width: W + 'px', height: Math.max(0, H - bottom) + 'px' },
+      { left: '0px', top: top + 'px', width: Math.max(0, hole.x) + 'px', height: (bottom - top) + 'px' },
+      { left: (hole.x + hole.w) + 'px', top: top + 'px', width: Math.max(0, W - hole.x - hole.w) + 'px', height: (bottom - top) + 'px' },
+    ].forEach((box, i) => set(parts[i], box));
+  } else {
+    root.querySelectorAll('.tour-block:not(.part)').forEach(b => { b.style.bottom = tbH ? tbH + 'px' : ''; });
+  }
+  // 말풍선: 짚은 곳 아래가 넉넉하면 아래, 아니면 위. 어느 쪽이든 화면 밖으로 나가지 않게 해요
+  const tip = root.querySelector('.tour-tip');
+  if (!tip) return;
+  const tipH = tip.offsetHeight, m = 12;
+  let top;
+  if (!hole) top = H / 2 - tipH / 2;
+  else if (hole.y + hole.h + m + tipH <= H - m) top = hole.y + hole.h + m;
+  else if (hole.y - m - tipH >= m) top = hole.y - m - tipH;
+  else top = hole.y > H / 2 ? m : H - m - tipH; // 짚은 곳이 화면보다 크면: 시작 부분(위쪽)이 보이게 말풍선은 아래 끝에
+  tip.style.top = clamp(top, m, Math.max(m, H - m - tipH)) + 'px';
+}
+/* 짚은 곳이 커서 가운데에 두면 말풍선이 위아래 어디에도 안 들어갈 때: 짚은 곳을 화면 위쪽에 붙여 아래에 말풍선 자리를 만들어요 */
+function fitTallTarget(el, tip) {
+  if (!tip) return;
+  const r = el.getBoundingClientRect(), t = tip.getBoundingClientRect();
+  if (t.bottom <= r.top || t.top >= r.bottom) return; // 이미 겹치지 않아요
+  const tb = document.getElementById('tabbar');
+  const tbH = tourPlace.free && tb && !tb.hidden ? tb.getBoundingClientRect().height : 0;
+  const H = window.innerHeight - tbH, m = 12, pad = 6;
+  if (r.height + pad * 2 + t.height + m * 3 > H) return; // 위로 붙여도 다 안 들어가면 그대로 둬요 (말풍선은 화면 안에 있어요)
+  window.scrollBy(0, r.top - pad - m);
+  placeTour();
+}
+const schedulePlaceTour = () => { if (tour.i >= 0 && !tourPlace.raf) tourPlace.raf = requestAnimationFrame(placeTour); };
+/* 짚은 곳의 크기가 바뀌면(이미지 로딩, 글자 바뀜) 다시 맞춰요 */
+function watchTourTarget(el) {
+  if (typeof ResizeObserver === 'undefined') return;
+  if (!tourPlace.ro) tourPlace.ro = new ResizeObserver(schedulePlaceTour);
+  tourPlace.ro.disconnect();
+  if (el) tourPlace.ro.observe(el);
+  tourPlace.ro.observe(document.body);
+}
+// 스크롤은 안쪽 칸(가로로 넘기는 목록 등)에서 일어나도 잡도록 capture 로 들어요
+window.addEventListener('scroll', schedulePlaceTour, { capture: true, passive: true });
+if (window.visualViewport) { visualViewport.addEventListener('resize', schedulePlaceTour); visualViewport.addEventListener('scroll', schedulePlaceTour); }
+document.addEventListener('animationend', e => { if (e.target && e.target.id === 'view') schedulePlaceTour(); }); // 화면이 들어오는 움직임(view-in)이 끝나면
 /* 해보기 단계: 짚은 곳을 누르면 앱이 그 동작을 한 뒤 다음 단계로 */
 document.addEventListener('click', e => {
   const b = e.target.closest && e.target.closest('[data-tour]');
