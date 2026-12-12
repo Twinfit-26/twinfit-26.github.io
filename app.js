@@ -55,6 +55,9 @@ const ASSETS = {
   cat: [0, 1, 2, 3, 4, 5].map(n => `assets/cat-${n}`),
   exercise: { walk: 'assets/ex-walk', pilates: 'assets/ex-pilates', hike: 'assets/ex-hike', cycle: 'assets/ex-cycle' },
   item: { toy: 'assets/item-toy', milk: 'assets/item-milk', ball: 'assets/item-ball', gold: 'assets/item-gold' },
+  // 운동 중 화면의 동작 시트: 프레임이 가로 한 줄로 이어진 그림 (prepare_images.py의 SHEETS가 만들어요).
+  // 있으면 그림 한 장을 흔드는 대신 프레임을 넘겨 실제로 움직여요. 없으면 위 exercise 그림을 써요.
+  motion: { walk: 'assets/ex-walk-sheet', pilates: 'assets/ex-pilates-sheet', hike: 'assets/ex-hike-sheet', cycle: 'assets/ex-cycle-sheet' },
   // 로그인 화면 로고: 48칸 픽셀아트 1배율 원본 (web/tools/make_pixel_logo.py가 만들어요).
   // 예전 그림 로고(assets/logo.webp)로 되돌리려면 'assets/logo'로 바꾸면 돼요.
   logo: 'assets/pixel/logo-pixel-48-1x',
@@ -255,7 +258,7 @@ const assetURL = new Map();    // 이름 → 실제로 불러온 파일 경로
 const assetAlpha = new Set();  // 배경이 투명한 이미지 (흰 배경 지우기 처리가 필요 없음)
 const asset = base => assetURL.get(base) || null;
 function probeAssets() {
-  const all = [...ASSETS.cat, ...Object.values(ASSETS.exercise), ...Object.values(ASSETS.item), ASSETS.logo];
+  const all = [...ASSETS.cat, ...Object.values(ASSETS.exercise), ...Object.values(ASSETS.item), ...Object.values(ASSETS.motion), ASSETS.logo];
   loadState.total = all.length; // 로딩창 진행률 (features.js)
   all.forEach(base => tryLoadAsset(base, 0));
 }
@@ -844,8 +847,12 @@ function viewTimer(u) {
   const ex = exById(u.active.type);
   const sec = elapsed(u);
   const kcal = kcalOf(ex, Math.min(sec, MAX_WORKOUT_SEC));
-  const exImg = equippedSkin(u).id === 'basic' ? asset(ASSETS.exercise[ex.id]) : null;
-  const runner = exImg
+  const basicSkin = equippedSkin(u).id === 'basic';
+  const exImg = basicSkin ? asset(ASSETS.exercise[ex.id]) : null;
+  const sheet = basicSkin && ASSETS.motion[ex.id] ? asset(ASSETS.motion[ex.id]) : null;
+  const runner = sheet
+    ? `<div class="sprite sprite-${ex.id}" role="img" aria-label="${ex.name} 중인 고양이" style="background-image:url('${sheet}')"></div>`
+    : exImg
     ? `<img src="${exImg}" alt="${ex.name} 중인 고양이">`
     : `<i class="speed"></i><i class="speed"></i><i class="speed"></i>${catSVG(progressOf(u).stage, { sweat: true, skin: equippedSkin(u), label: `${ex.name} 중인 고양이` })}`;
   const paused = !!u.active.pausedAt;

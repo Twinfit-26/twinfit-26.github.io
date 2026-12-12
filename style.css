@@ -368,6 +368,16 @@ h3 { font-size: 19px; }
 .runner .cat-svg { animation: run-bounce .5s ease-in-out infinite; transform-origin: 50% 100%; }
 .runner img { object-fit: contain; border-radius: 24px; mix-blend-mode: multiply; animation: run-bounce .7s ease-in-out infinite; transform-origin: 50% 100%; }
 @keyframes run-bounce { 0%, 100% { transform: translateY(0) scale(1.02, .98); } 50% { transform: translateY(-10px) scale(.98, 1.02); } }
+/* 동작 시트(4프레임 가로 한 줄, 칸은 정사각형): 프레임을 한 칸씩 넘겨요. 프레임 수를 바꾸면 background-size(프레임 수×100%)와
+   끝 위치(프레임 수 ÷ (프레임 수-1) × 100%), steps()를 같이 바꿔 주세요. */
+.runner .sprite { height: 100%; aspect-ratio: 1; margin: 0 auto; background-repeat: no-repeat; background-size: 400% 100%;
+  animation: sprite-4 .72s steps(4) infinite; }
+@keyframes sprite-4 { from { background-position-x: 0%; } to { background-position-x: 133.333%; } }
+.runner .sprite-pilates { animation-duration: 2.4s; }   /* 천천히 뻗었다 돌아오기 */
+.runner .sprite-hike { animation-duration: .9s; }
+.runner .sprite-cycle { animation-duration: .5s; }      /* 페달 한 바퀴 */
+.timer-screen.is-paused .runner .sprite { animation-play-state: paused; }
+@media (prefers-reduced-motion: reduce) { .runner .sprite { animation: none; } }
 .runner .speed { position: absolute; left: -6px; height: 4px; border-radius: 4px; background: var(--line); animation: speed .8s linear infinite; }
 .runner .speed:nth-child(1) { top: 40%; width: 40px; animation-delay: .2s; }
 .runner .speed:nth-child(2) { top: 55%; width: 28px; animation-delay: .45s; }

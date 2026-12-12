@@ -9,7 +9,7 @@
    ========================================================= */
 'use strict';
 
-const CACHE = 'twinfit-v14';
+const CACHE = 'twinfit-v15';
 const META = 'twinfit-meta';          // 알림 설정을 앱과 주고받는 곳 (앱의 localStorage는 여기서 못 읽어요)
 const REMINDER_URL = './__reminder.json';
 const SHELL = [
@@ -17,6 +17,7 @@ const SHELL = [
   './assets/pixel/logo-pixel-48-1x.webp', './assets/pixel/icon-192.png', './assets/pixel/icon-pixel.png', './assets/logo.webp',
   ...[0, 1, 2, 3, 4, 5].map(n => `./assets/cat-${n}.webp`),
   ...['walk', 'pilates', 'hike', 'cycle'].map(n => `./assets/ex-${n}.webp`),
+  ...['walk', 'pilates', 'hike', 'cycle'].map(n => `./assets/ex-${n}-sheet.webp`),
   ...['toy', 'milk', 'ball', 'gold'].map(n => `./assets/item-${n}.webp`),
 ];
 
