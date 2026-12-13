@@ -583,7 +583,7 @@ function patchNode(a, b) {
   }
   const tag = a.tagName;
   if (tag === 'TEXTAREA') { if (a.value !== b.value) a.value = b.value; return; }
-  if (a.hasAttribute('data-cat3d')) return; // 3D 칸: 안의 캔버스는 cat3d가 붙인 거라 그대로 둬요
+  if (a.hasAttribute('data-cat3d') || a.hasAttribute('data-intro3d')) return; // 3D 칸: 안의 캔버스는 cat3d·intro3d가 붙인 거라 그대로 둬요
   patchChildren(a, b);
   if (tag === 'INPUT') {
     if (a.type !== 'file' && a.value !== b.value) a.value = b.value;
@@ -615,6 +615,7 @@ function renderTabbar(u) {
 }
 
 function afterRender(u) {
+  syncIntro3d(u);
   if (!u) return;
   const walking = u.walk && !walkDone(u);
   if ((u.active && (state.view === 'home' || state.view === 'exercise')) || (walking && (state.view === 'home' || state.view === 'walk'))) {
@@ -684,6 +685,7 @@ function stop3d(reason) {
 function sync3d(u) {
   const el = document.querySelector('[data-cat3d]');
   if (!el || !view3dOn(u)) { if (window.cat3d) window.cat3d.unmount(); return; }
+  if (loadState.busy) return; // 로딩창이 떠 있는 동안은 켜지 않아요(로딩창 3D와 겹치지 않게). 닫히면 다시 그려요
   loadCat3d().then(c => {
     if (!el.isConnected || state.no3d) return;
     const first = c.state !== 'ready';
@@ -697,6 +699,47 @@ function sync3d(u) {
     });
   }).catch(e => { console.info('3D를 불러오지 못했어요:', e && e.message); stop3d('load-failed'); });
 }
+/* 로딩창·시작화면 3D 헬냥이 (intro3d.js, 2026-12-13)
+   - 로딩창: features.js runLoader가 불러요. 시작화면(로그인): .hero-cat 안 .hero-3d[data-intro3d]에 붙여 아령 운동을 해요.
+   - 홈 3D와 같은 조건(view3dOn)으로 켜요. 로그인하면 정리(dispose)해서 홈 3D 방(cat3d)만 남겨요.
+   - 준비되기 전·실패하면 지금 로고 그림이 그대로 보여요. */
+let intro3dLoad = null;
+function loadIntro3d() {
+  if (!intro3dLoad) {
+    const me3 = document.querySelector('script[src*="app.js"]');
+    const v = me3 && (me3.getAttribute('src').match(/[?&]v=([^&]+)/) || [])[1];
+    intro3dLoad = import(`./intro3d.js${v ? '?v=' + v : ''}`).then(m => {
+      const c = m.default;
+      c.on('fallback', ({ reason }) => {
+        state.noIntro3d = true;
+        if (reason === 'slow') { db.view3dSlow = true; saveDB(); }
+        c.dispose();
+        document.querySelectorAll('.hero-cat.is-3d').forEach(e => e.classList.remove('is-3d'));
+      });
+      return c;
+    });
+  }
+  return intro3dLoad;
+}
+const heroIs3d = () => !!(window.intro3d && window.intro3d.state === 'ready' && window.intro3d.mode === 'gym');
+function syncIntro3d(u) {
+  if (loadState.busy) return;               // 로딩창이 3D를 쓰는 중이에요. 닫힐 때 다시 그려요
+  const el = document.querySelector('[data-intro3d]');
+  if (u || !el || state.noIntro3d || !view3dOn(null)) {
+    if (window.intro3d) window.intro3d.dispose();   // 로그인하면 정리해요(아무것도 없으면 그냥 지나가요)
+    return;
+  }
+  loadIntro3d().then(c => {
+    if (!el.isConnected || state.noIntro3d) return;
+    if (c.mode === 'gym' && el.contains(document.querySelector('.intro3d-canvas'))) { el.parentNode.classList.add('is-3d'); return; }
+    const t = setTimeout(() => { if (c.state === 'loading') { state.noIntro3d = true; c.dispose(); } }, 8000);
+    return c.mount(el, 'gym', { cat: (w, h) => h * 0.74, foot: (w, h) => h * 0.94 }).then(ok => {
+      clearTimeout(t);
+      if (ok && el.isConnected) el.parentNode.classList.add('is-3d');
+    });
+  }).catch(e => { state.noIntro3d = true; console.info('시작화면 3D를 쓰지 않아요:', e && e.message); });
+}
+
 /* 설정 › 화면 › '3D 고양이' 스위치 (기기마다 저장: db.view3d) */
 function view3dRow() {
   const u = me(), sup = webgl2Ok(), on = sup && view3dOn(null);
@@ -804,7 +847,7 @@ function viewAuth() {
   return `
   <section class="auth">
     <div class="auth-hero">
-      <div class="hero-cat${asset(ASSETS.logo) ? (pixelLogo ? ' is-pixel' : ' is-logo') : ''}">${hero}</div>
+      <div class="hero-cat${asset(ASSETS.logo) ? (pixelLogo ? ' is-pixel' : ' is-logo') : ''}${heroIs3d() ? ' is-3d' : ''}">${hero}<div class="hero-3d" data-intro3d></div></div>
       <h1 class="brand"><span class="star" aria-hidden="true">✦</span>트윈핏<span class="star" aria-hidden="true">✦</span></h1>
       <p class="brand-en" lang="en">Twinfit</p>
       <p class="tagline">나를 닮아 가는 운동 친구</p>

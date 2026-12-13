@@ -25,7 +25,7 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jua&display=swap">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 
-  <link rel="stylesheet" href="style.css?v=9aa77a0">
+  <link rel="stylesheet" href="style.css?v=572735a">
 </head>
 <body>
   <div id="app">
@@ -35,26 +35,29 @@
   <div id="modal-root"></div>
   <div id="toast-root" aria-live="polite"></div>
 
-  <!-- 로딩창 (21번): 픽셀 도트 고양이가 점점 고화질 고양이로 바뀌어요 -->
+  <!-- 로딩창 (21번, 2026-12-13 3D): 2D 헬냥이가 로딩 막대 위를 걷다가 3D 헬냥이로 바뀌어요 (features.js runLoader · intro3d.js) -->
   <div id="loader" aria-hidden="true">
-    <canvas width="192" height="192"></canvas>
+    <div class="loader-stage">
+      <div class="loader-3d"></div>
+      <div class="loader-sprite"></div>
+    </div>
     <div class="loader-bar"><i></i></div>
     <p>헬냥이가 기지개 켜는 중…</p>
   </div>
 
   <noscript>트윈핏은 자바스크립트가 켜져 있어야 동작해요.</noscript>
   <!-- 순서가 중요해요: 기획 데이터 → 기능 → 앱 본체(시작) -->
-  <script src="catalog.js?v=9aa77a0"></script>
-  <script src="features.js?v=9aa77a0"></script>
-  <script src="stage.js?v=9aa77a0"></script>
-  <script src="rivals.js?v=9aa77a0"></script>
-  <script src="raids.js?v=9aa77a0"></script>
-  <script src="rest.js?v=9aa77a0"></script>
-  <script src="guide.js?v=9aa77a0"></script>
-  <script src="care.js?v=9aa77a0"></script>
-  <script src="weather.js?v=9aa77a0"></script>
-  <script src="decor.js?v=9aa77a0"></script>
-  <script src="catlife.js?v=9aa77a0"></script>
-  <script src="app.js?v=9aa77a0"></script>
+  <script src="catalog.js?v=572735a"></script>
+  <script src="features.js?v=572735a"></script>
+  <script src="stage.js?v=572735a"></script>
+  <script src="rivals.js?v=572735a"></script>
+  <script src="raids.js?v=572735a"></script>
+  <script src="rest.js?v=572735a"></script>
+  <script src="guide.js?v=572735a"></script>
+  <script src="care.js?v=572735a"></script>
+  <script src="weather.js?v=572735a"></script>
+  <script src="decor.js?v=572735a"></script>
+  <script src="catlife.js?v=572735a"></script>
+  <script src="app.js?v=572735a"></script>
 </body>
 </html>

@@ -635,52 +635,85 @@ async function checkReminder() {
 }
 
 /* ---------------------------------------------------------
-   F14. 로딩창 (21번): 픽셀 도트 고양이 → 고화질 고양이
+   F14. 로딩창 (21번, 2026-12-13 3D 리메이크): 2D 헬냥이가 로딩 막대 위를 걷다가 점점 3D 헬냥이로 바뀌어요
+   - 처음엔 2D 걷기 그림(ex-walk-sheet)이 막대 앞쪽을 따라 걸어요. 그동안 intro3d.js가 3D 모델을 불러요.
+   - 3D가 준비되면 막대 28% 지점부터: 반짝 → 2D 그림이 같은 자리의 '납작한 종이 3D 고양이'로 바뀌고 →
+     걸으면서 두께가 생기고 빛을 받기 시작해 → 몸을 돌려 입체가 보여요(막대 68%쯤 끝). 도착하면 앞을 보고 기뻐해요.
+   - 3D를 못 쓰면(설정 끔·움직임 줄이기·WebGL2 없음·불러오기 실패·3.5초 넘게 걸림) 2D 그림 그대로 끝까지 걸어요.
+   - 로딩창이 떠 있는 동안(loadState.busy)은 홈 3D 방을 켜지 않아요. 닫히면 다시 그려서 홈 3D·시작화면 3D를 켜요.
    --------------------------------------------------------- */
-const loadState = { total: 0, done: 0 };
+const loadState = { total: 0, done: 0, busy: true };
 function runLoader() {
   const el = document.getElementById('loader');
-  if (!el) return;
-  const cv = el.querySelector('canvas'), g = cv.getContext('2d'), fill = el.querySelector('.loader-bar i');
-  const S = cv.width, small = document.createElement('canvas');
-  const hq = new Image();
-  let hqOk = false, finished = false;
-  hq.onload = () => { hqOk = true; };
-  hq.src = 'assets/logo.webp';
-  const fit = (ctx, size) => {
-    const r = Math.min(size / hq.width, size / hq.height), w = hq.width * r, h = hq.height * r;
-    ctx.drawImage(hq, (size - w) / 2, (size - h) / 2, w, h);
-  };
-  const t0 = performance.now(), MIN = 1600;
+  if (!el) { loadState.busy = false; return; }
+  const stage = el.querySelector('.loader-stage'), box3d = el.querySelector('.loader-3d'), sprite = el.querySelector('.loader-sprite');
+  const fill = el.querySelector('.loader-bar i'), msg = el.querySelector('p');
+  const use3d = typeof view3dOn === 'function' && view3dOn(null);
+  const FRAME = 112, CAT = FRAME * 0.94;                     // 걷기 그림 한 칸(정사각형)과 그 안의 고양이 키
+  const geo = () => { const w = stage.clientWidth, h = stage.clientHeight; return { w, h, foot: h - 3, x0: FRAME * 0.5, x1: w - FRAME * 0.5 }; };
+  const SLOW = /[?&]slowloader\b/.test(location.search) ? 5 : 1;       // 확인용: 주소에 ?slowloader 를 붙이면 5배 느리게
+  const DUR = (use3d ? 2400 : 1600) * SLOW, HOLD = 0.3, WAIT3D = 3500 * SLOW;
+  let p = 0, last = performance.now(), t0 = last, finished = false, ready3d = false, no3d = !use3d, intro = null;
+  let morphFrom = null, endAt = 0, lastX = 0;
   const finish = () => {
     if (finished) return;
     finished = true;
     el.classList.add('done');
-    setTimeout(() => el.remove(), 450);
+    // 흐려지는 동안은 3D 고양이도 같이 보이게 두고, 다 사라진 뒤에 캔버스를 시작화면으로 옮겨요
+    setTimeout(() => {
+      loadState.busy = false;
+      if (intro) intro.unmount();
+      el.remove();
+      try { render(); } catch (e) { console.error(e); }   // 로딩창 뒤 화면: 홈 3D 방·시작화면 3D를 이제 켜요
+    }, 450);
+  };
+  if (use3d) {
+    loadIntro3d().then(m => {
+      intro = m;
+      return m.mount(box3d, 'walk', { cat: () => CAT, foot: (w, h) => h - 3 });
+    }).then(ok => { if (ok && !finished) ready3d = true; }).catch(e => { no3d = true; console.info('로딩창 3D를 쓰지 않아요:', e && e.message); });
+  }
+  const spark = (x, y) => {
+    for (let i = 0; i < 7; i++) {
+      const s = document.createElement('i');
+      const a = (i / 7) * Math.PI * 2 + Math.random() * 0.5, r = 36 + Math.random() * 22;
+      s.className = 'loader-spark'; s.textContent = '✦';
+      s.style.cssText = `left:${x}px;top:${y}px;--dx:${Math.cos(a) * r}px;--dy:${Math.sin(a) * r}px;animation-delay:${i * 30}ms`;
+      stage.appendChild(s);
+      setTimeout(() => s.remove(), 1100);
+    }
   };
   const step = t => {
     if (finished) return;
-    const loaded = loadState.total ? loadState.done / loadState.total : 0;
-    const p = Math.min(loaded, (t - t0) / MIN);
-    fill.style.width = (p * 100).toFixed(1) + '%';
-    if (hqOk) {
-      g.clearRect(0, 0, S, S);
-      if (p >= 1) { g.imageSmoothingEnabled = true; fit(g, S); }
-      else {
-        const n = Math.round(16 + Math.pow(p, 2.2) * (S - 16)); // 16칸 도트에서 시작해 점점 고화질로
-        small.width = small.height = n;
-        const sg = small.getContext('2d');
-        sg.clearRect(0, 0, n, n);
-        fit(sg, n);
-        g.imageSmoothingEnabled = false;
-        g.drawImage(small, 0, 0, n, n, 0, 0, S, S);
-      }
+    const dt = Math.min(0.05, (t - last) / 1000); last = t;
+    const G = geo();
+    const loaded = loadState.total ? loadState.done / loadState.total : 1;
+    if (!no3d && !ready3d && t - t0 > WAIT3D) no3d = true;           // 너무 오래 걸리면 2D로 끝까지
+    const cap = no3d || ready3d ? 1 : HOLD;                            // 3D를 기다리는 동안은 막대 30%에서 제자리걸음
+    p = Math.min(cap, loaded, p + (dt * 1000) / DUR);
+    const x = G.x0 + p * (G.x1 - G.x0), v = dt ? Math.abs(x - lastX) / dt : 0;
+    lastX = x;
+    if (ready3d && morphFrom == null && p >= 0.28) {
+      if (p > 0.6) no3d = true;                                         // 거의 다 와서 준비됐으면 변신은 건너뛰어요
+      else { morphFrom = p; spark(x, G.foot - CAT * 0.55); if (msg) msg.textContent = '헬냥이가 3D로 변신 중… ✨'; }
     }
-    if (p >= 1 && (hqOk || t - t0 > 2500)) setTimeout(finish, 280);
-    else requestAnimationFrame(step);
+    const m = morphFrom == null || no3d ? 0 : Math.min(1, (p - morphFrom) / 0.4);
+    // 2D 그림: 막대 앞을 따라 걷고, 변신이 시작되면 스르륵 사라져요
+    sprite.style.transform = `translate(${(x - FRAME / 2).toFixed(1)}px, ${(G.foot - FRAME * 0.97).toFixed(1)}px)`;
+    sprite.style.opacity = morphFrom == null || no3d ? 1 : Math.max(0, 1 - m / 0.3).toFixed(3);
+    sprite.classList.toggle('hold', v < 5 && p < 1);
+    box3d.style.opacity = morphFrom == null || no3d ? 0 : 1;
+    fill.style.width = (p * 100).toFixed(1) + '%';
+    const arrived = p >= 1;
+    if (intro && ready3d && !no3d) intro.walk({ x, m, v, end: arrived });
+    if (arrived) {
+      if (!endAt) { endAt = t; if (msg && m >= 1) msg.textContent = '준비 완료다냥!'; }
+      if (t - endAt > (m >= 1 ? 650 : 200) * SLOW) { finish(); return; }     // 3D면 앞을 보고 기뻐하는 걸 잠깐 보여 줘요
+    }
+    requestAnimationFrame(step);
   };
   requestAnimationFrame(step);
-  setTimeout(finish, 6000); // 어떤 경우에도 6초 뒤에는 닫아요
+  setTimeout(finish, 8000 * SLOW); // 어떤 경우에도 8초 뒤에는 닫아요
 }
 
 /* ---------------------------------------------------------
