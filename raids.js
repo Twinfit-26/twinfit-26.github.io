@@ -67,7 +67,7 @@ function raidRoster(u, kind) {
   if (kind === 'party') {
     if (!R.party) return null;
     return { since: R.party.since, members: R.party.members.filter(m => m.id === 'me' || isFriend(u, m.id)).map(m => {
-      if (m.id === 'me') return { id: 'me', nick: u.id, me: true, since: m.since, founder: m.founder };
+      if (m.id === 'me') return { id: 'me', nick: nameOf(u), me: true, since: m.since, founder: m.founder };
       const b = botById(m.id), X = FRIEND_BOT_RIVAL[b.id] || {};
       return { id: b.id, nick: b.nick, bot: b, proof: !!X.proof, since: m.since, founder: m.founder };
     }) };
@@ -76,13 +76,13 @@ function raidRoster(u, kind) {
   if (R.group.id === 'mine') {
     const G = R.myGroup;
     if (!G) return null;
-    return { since: G.since, name: G.name, leader: 'me', members: [{ id: 'me', nick: u.id, me: true, since: G.since, founder: true }, ...G.members.map(m => ({ ...m, bot: m }))] };
+    return { since: G.since, name: G.name, leader: 'me', members: [{ id: 'me', nick: nameOf(u), me: true, since: G.since, founder: true }, ...G.members.map(m => ({ ...m, bot: m }))] };
   }
   const g = rgBotById(R.group.id);
   if (!g) return null;
   // 내가 들어가면 30명 안에서 한 자리를 차지해요 (봇 멤버 한 명을 빼요)
   const bots = rgBotMembers(g).slice(0, Math.min(g.size, RAID.groupMax - 1)).map(m => ({ ...m, bot: m }));
-  return { since: 0, name: g.name, leader: bots[0].id, members: [...bots, { id: 'me', nick: u.id, me: true, since: R.group.since }] };
+  return { since: 0, name: g.name, leader: bots[0].id, members: [...bots, { id: 'me', nick: nameOf(u), me: true, since: R.group.since }] };
 }
 /** 이번 보스에 들어가는 멤버인지: 보스가 시작하기 전에 들어왔거나, 이번 주에 만든 레이드의 처음 멤버 */
 function raidCounts(m, weekStart, raidSince) {

@@ -1406,6 +1406,7 @@ function viewSettings(u) {
     ${s.notify ? `<label class="field" style="margin-top:10px"><span>알림 시각</span><input type="time" value="${esc(s.notifyAt)}" data-change="notify-at"></label>` : ''}
     ${careNotifyRow(u)}
   </section>
+  ${accountCard(u)}
   ${restCard(u)}
   ${installCard()}
   ${backupCard(u)}
@@ -2056,13 +2057,13 @@ function backupCard(u) {
   const old = !u.lastBackup || now() - u.lastBackup > 14 * DAY_MS;
   return `<section class="card backup-card">
     <div class="card-head"><h3>기록 백업</h3>${last ? `<span class="small muted">마지막 백업 ${last}</span>` : ''}</div>
-    <p class="small muted" style="margin:-4px 0 12px">기록은 이 브라우저에만 저장돼요. 브라우저 데이터를 지우면 사라지니 가끔 파일로 받아 두세요. 다른 기기에서는 로그인 화면의 '백업 파일로 계정 되살리기'로 옮길 수 있어요.</p>
+    <p class="small muted" style="margin:-4px 0 12px">${serverMode() ? '체중·운동 같은 기록은 아직 이 브라우저에만 저장돼요(서버로 옮기는 건 다음 단계예요). 브라우저 데이터를 지우면 사라지니 가끔 파일로 받아 두세요. 다른 기기에서는 같은 계정으로 들어간 뒤 여기 \'가져오기\'로 옮길 수 있어요.' : '기록은 이 브라우저에만 저장돼요. 브라우저 데이터를 지우면 사라지니 가끔 파일로 받아 두세요. 다른 기기에서는 로그인 화면의 \'백업 파일로 계정 되살리기\'로 옮길 수 있어요.'}</p>
     ${old ? `<p class="small backup-warn">${last ? '백업한 지 2주가 지났어요.' : '아직 백업한 적이 없어요.'}</p>` : ''}
     <div class="action-row even">
       <button class="btn btn-secondary" data-action="export-data">📤 내보내기</button>
       <label class="btn btn-ghost" role="button" tabindex="0">📥 가져오기<input type="file" accept="application/json,.json" hidden data-change="import-file"></label>
     </div>
-    <p class="small muted" style="margin:10px 0 0">백업 파일에는 비밀번호 확인용 값이 들어 있어요. 다른 사람에게 보내지 마세요.</p>
+    <p class="small muted" style="margin:10px 0 0">${serverMode() ? '백업 파일에는 체중 같은 건강 기록이 들어 있어요. 다른 사람에게 보내지 마세요.' : '백업 파일에는 비밀번호 확인용 값이 들어 있어요. 다른 사람에게 보내지 마세요.'}</p>
   </section>`;
 }
 /** 파일 내려받기. 안드로이드 앱의 웹 화면(WebView)은 내려받기를 못 해서, 파일을 만든 뒤 공유 창으로 넘겨요.
@@ -2108,11 +2109,13 @@ Object.assign(featureChanges, {
     try { b = await readBackupFile(file); } catch (e) { toast(e.message); return; }
     confirmModal({
       art: '📥', title: '백업 파일로 바꿀까요?',
-      text: `<b>${esc(cur.id)}</b> 계정의 지금 기록을 백업 파일(${esc(b.user.id)}, ${b.exportedAt ? fmtDateLong(Date.parse(b.exportedAt)) : '날짜 모름'})의 기록으로 바꿔요. 지금 기록은 사라지고 되돌릴 수 없어요. 아이디와 비밀번호는 그대로예요.`,
+      text: `<b>${esc(nameOf(cur))}</b> 계정의 지금 기록을 백업 파일(${esc(nameOf(b.user))}, ${b.exportedAt ? fmtDateLong(Date.parse(b.exportedAt)) : '날짜 모름'})의 기록으로 바꿔요. 지금 기록은 사라지고 되돌릴 수 없어요. ${cur.acct ? '계정(닉네임·친구 코드)은 그대로예요.' : '아이디와 비밀번호는 그대로예요.'}`,
       ok: '바꾸기', okClass: 'btn-danger', cancel: '그만두기',
       onOk: () => {
         if (me() !== cur) return; // 그사이 다른 탭에서 로그아웃했거나 계정이 바뀌었어요
-        const u = Object.assign(b.user, { id: cur.id, pwHash: cur.pwHash });
+        const u = Object.assign(b.user, { id: cur.id, pwHash: cur.pwHash, nick: cur.nick, acct: cur.acct });
+        if (!u.nick) delete u.nick;
+        if (!u.acct) delete u.acct;
         delete u.isDemo;
         db.users[cur.id] = u;
         state.lastStage = null;
@@ -2263,7 +2266,7 @@ function myLeagueScore(u, kind, week) {
 /** 순위표: [{ name, score, me }] 높은 순. f = 그 주가 얼마나 지났는지(0~1) */
 function leagueTable(u, kind, week = u.league.week, tier = u.league.tier[kind], f = weekFraction(week)) {
   const rows = leagueBots(week, kind, tier).map(b => ({ name: b.name, score: Math.round(b.total * Math.pow(f, b.pace)), me: false }));
-  rows.push({ name: u.id, score: myLeagueScore(u, kind, week), me: true });
+  rows.push({ name: nameOf(u), score: myLeagueScore(u, kind, week), me: true });
   // 점수가 같으면 나를 위에 둬요
   return rows.sort((a, b) => b.score - a.score || (b.me ? 1 : 0) - (a.me ? 1 : 0));
 }
@@ -2705,7 +2708,7 @@ function friendRanking(u, kind, week = weekKey()) {
     const s = botStatsIn(b, range);
     return { id: b.id, name: b.nick, score: kind === 'hard' ? s.kcal : Math.round((s.min / b.goal) * 100), me: false };
   });
-  rows.push({ id: u.id, name: u.id, score: myLeagueScore(u, kind, week), me: true });
+  rows.push({ id: u.id, name: nameOf(u), score: myLeagueScore(u, kind, week), me: true });
   return rows.sort((a, b) => b.score - a.score || (b.me ? 1 : 0) - (a.me ? 1 : 0));
 }
 
@@ -2832,7 +2835,7 @@ function friendsTogetherHTML(u) {
   const quest = `<section class="card">
     <div class="card-head"><h3>친구 퀘스트</h3><span class="small muted">${fmtLeft(parseDay(addDays(weekKey(), 7)) - now())} 남음</span></div>
     <p class="small muted" style="margin:-4px 0 10px">친구 한 명과 짝이 돼서 이번 주에 둘이 합쳐 ${FRIEND.quest.goalMin}분 운동하면 둘 다 코인 ${FRIEND.quest.reward.coins}개를 받아요.</p>
-    ${q ? `<p class="fr-pair"><b>${esc(u.id)}</b> ${q.mine}분 + <b>${botById(F.quest.with).nick}</b> ${q.theirs}분 = <b class="num">${q.total} / ${q.goal}분</b></p>
+    ${q ? `<p class="fr-pair"><b>${esc(nameOf(u))}</b> ${q.mine}분 + <b>${botById(F.quest.with).nick}</b> ${q.theirs}분 = <b class="num">${q.total} / ${q.goal}분</b></p>
       ${progressBar(Math.min(q.total, q.goal), q.goal, '친구 퀘스트 진행도')}
       ${q.claimed ? '<p class="small muted" style="margin:10px 0 0">이번 주 보상을 받았어요. 다음 주에 새 짝을 골라요.</p>'
         : `<button class="btn btn-primary btn-block" style="margin-top:12px" data-action="friend-quest-claim"${q.done ? '' : ' disabled'}>${q.done ? `코인 ${FRIEND.quest.reward.coins} 받기` : '함께 조금 더!'}</button>`}`

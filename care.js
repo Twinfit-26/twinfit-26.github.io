@@ -180,7 +180,7 @@ function bondLine(u, kind, stage = bondStageOf(u.care.bond), seed = '') {
   const pool = (BOND_LINES[stage] && BOND_LINES[stage][kind]) || [];
   if (!pool.length) return '';
   const i = hashStr(`${kind}|${seed}|${Math.floor(Date.now() / 45000)}`) % pool.length; // 45초마다 바뀌어요 (다시 그려도 깜빡이지 않게)
-  return pool[i].replace(/\{name\}/g, esc(u.id));
+  return pool[i].replace(/\{name\}/g, esc(nameOf(u)));
 }
 function homeBubble(u, ws, mood, st) {
   const t = Date.now(), c = u.care;

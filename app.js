@@ -817,12 +817,21 @@ function androidAppCard() {
         </ol></details>`}
     </section>`;
 }
-function viewAuth() {
-  const isLogin = state.authTab === 'login';
+function viewAuthHero() {
   const pixelLogo = ASSETS.logo.includes('pixel');
   const hero = asset(ASSETS.logo)
     ? `<img${pixelLogo ? ' class="pixel"' : ''} src="${asset(ASSETS.logo)}" alt="트윈핏 로고">`
     : catSVG(0, { dumbbell: true, label: '덤벨을 든 헬냥이' });
+  return `<div class="auth-hero">
+      <div class="hero-cat${asset(ASSETS.logo) ? (pixelLogo ? ' is-pixel' : ' is-logo') : ''}${heroIs3d() ? ' is-3d' : ''}">${hero}<div class="hero-3d" data-intro3d></div></div>
+      <h1 class="brand"><span class="star" aria-hidden="true">✦</span>트윈핏<span class="star" aria-hidden="true">✦</span></h1>
+      <p class="brand-en" lang="en">Twinfit</p>
+      <p class="tagline">나를 닮아 가는 운동 친구</p>
+    </div>`;
+}
+function viewAuth() {
+  if (serverMode()) return viewServerAuth(); // 서버 계정(②-1, account.js): 게스트·구글로 시작
+  const isLogin = state.authTab === 'login';
   const loginForm = `
     <form data-form="login" novalidate>
       <label class="field"><span>아이디</span><input name="uid" autocomplete="username" autocapitalize="off" spellcheck="false"></label>
@@ -846,12 +855,7 @@ function viewAuth() {
     </form>`;
   return `
   <section class="auth">
-    <div class="auth-hero">
-      <div class="hero-cat${asset(ASSETS.logo) ? (pixelLogo ? ' is-pixel' : ' is-logo') : ''}${heroIs3d() ? ' is-3d' : ''}">${hero}<div class="hero-3d" data-intro3d></div></div>
-      <h1 class="brand"><span class="star" aria-hidden="true">✦</span>트윈핏<span class="star" aria-hidden="true">✦</span></h1>
-      <p class="brand-en" lang="en">Twinfit</p>
-      <p class="tagline">나를 닮아 가는 운동 친구</p>
-    </div>
+    ${viewAuthHero()}
     <div class="card">
       <div class="seg" role="tablist">
         <button type="button" role="tab" aria-selected="${isLogin}" class="${isLogin ? 'on' : ''}" data-action="auth-tab" data-tab="login">로그인</button>
@@ -883,7 +887,7 @@ function viewHome(u) {
   return `
   ${appBar(u)}
   <header class="topbar">
-    <div><p class="hello">안녕하세요, <b>${esc(u.id)}</b>님</p><h2 class="stage-name">${st.name}</h2></div>
+    <div><p class="hello">안녕하세요, <b>${esc(nameOf(u))}</b>님</p><h2 class="stage-name">${st.name}</h2></div>
     ${mood ? `<span class="mood-chip" title="오늘 식단·물에 따른 기분">${mood.emoji} ${mood.name}</span>` : ''}
   </header>
   ${u.active ? activeBanner(u) : ''}
@@ -1077,7 +1081,7 @@ function viewMe(u) {
   <section class="card profile">
     <div class="avatar">${catAvatar(p.stage)}</div>
     <div class="p-info">
-      <div class="p-name">${esc(u.id)}${u.isDemo ? ' <span class="small muted">(체험 계정)</span>' : ''}</div>
+      <div class="p-name">${esc(nameOf(u))}${u.isDemo ? ' <span class="small muted">(체험 계정)</span>' : ''}</div>
       <div class="p-sub">${fmtDateLong(u.createdAt)} 시작 · ${days}일째</div>
       <span class="stage-chip">${STAGES[p.stage].name} · ${p.achieved.toFixed(1)}%</span>
       <span class="stage-chip lv">${L.title.badge} Lv.${L.level} ${L.title.name}</span>
@@ -1531,6 +1535,7 @@ const actions = {
   },
 
   logout: () => {
+    if (serverMode() && !me().isDemo) { serverLogoutAsk(); return; } // 서버 계정 (account.js)
     db.session = null;
     state.lastStage = null;
     state.authTab = 'login';
@@ -1542,6 +1547,7 @@ const actions = {
 
   'delete-account': () => {
     const u = me();
+    if (serverMode() && !u.isDemo) { serverDeleteAsk(); return; } // 서버 계정: 닉네임을 입력해 확인해요 (account.js)
     confirmModal({
       art: '🗑️', title: '계정을 삭제할까요?',
       text: `<b>${esc(u.id)}</b> 계정과 체중·운동·구매 기록이 이 브라우저에서 모두 지워져요. 되돌릴 수 없어요.`,
@@ -1565,6 +1571,7 @@ const actions = {
   'reload-app': () => location.reload(),
 };
 Object.assign(actions, featureActions); // features.js 의 버튼 동작
+Object.assign(actions, accountActions); // account.js: 게스트·구글 시작, 닉네임, 구글 연결
 
 /* ---------------------------------------------------------
    14. 폼 처리
@@ -1655,6 +1662,8 @@ const forms = {
     toast('새 목표를 정했어요. 다시 달려 보자냥!');
   },
 };
+Object.assign(forms, accountForms); // account.js: 시작·닉네임·탈퇴
+Object.assign(featureChanges, accountChanges); // account.js: 동의 바꾸기
 Object.assign(forms, featureForms); // features.js 의 폼 (일기, 키)
 
 /* ---------------------------------------------------------
@@ -1760,5 +1769,6 @@ applyTheme(); // 다크 모드 (features.js F31)
 armFullscreenRestore(); // 전체화면 모드를 켜 뒀으면 첫 터치 때 다시 켜요 (features.js F31b)
 runLoader();
 probeAssets();
+serverBoot(); // 서버 계정 확인 (account.js). 예전 아이디 계정 정리는 바로 하고, 서버 확인이 끝나면 화면을 다시 그려요
 route();
 registerSW(); // PWA (features.js F26)

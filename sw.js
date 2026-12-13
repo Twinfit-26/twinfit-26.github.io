@@ -9,11 +9,11 @@
    ========================================================= */
 'use strict';
 
-const CACHE = 'twinfit-v22';
+const CACHE = 'twinfit-v23';
 const META = 'twinfit-meta';          // 알림 설정을 앱과 주고받는 곳 (앱의 localStorage는 여기서 못 읽어요)
 const REMINDER_URL = './__reminder.json';
 const SHELL = [
-  './', './index.html', './style.css', './catalog.js', './features.js', './stage.js', './rivals.js', './raids.js', './rest.js', './guide.js', './care.js', './weather.js', './decor.js', './app.js', './manifest.webmanifest',
+  './', './index.html', './style.css', './lib/supabase.js', './server.js', './catalog.js', './features.js', './stage.js', './rivals.js', './raids.js', './rest.js', './guide.js', './care.js', './weather.js', './decor.js', './account.js', './app.js', './manifest.webmanifest',
   './assets/logo.webp', './assets/icon-192.png', './assets/icon-512.png',
   ...[0, 1, 2, 3, 4, 5].map(n => `./assets/cat-${n}.webp`),
   ...['walk', 'pilates', 'hike', 'cycle'].map(n => `./assets/ex-${n}.webp`),
@@ -43,6 +43,7 @@ self.addEventListener('fetch', e => {
   const url = new URL(req.url);
   if (!/^https?:$/.test(url.protocol) || url.pathname.endsWith('/__reminder.json')) return;
   if (url.hostname.endsWith('open-meteo.com')) return; // 날씨(61번)는 늘 새로 받아요. 저장해 두지 않아요
+  if (url.hostname.endsWith('.supabase.co')) return;  // 서버(②-1~): 로그인·계정 응답은 저장하지 않아요
 
   if (req.mode === 'navigate' || isShell(url)) {
     // 인터넷 먼저. 브라우저 HTTP 캐시가 옛 파일을 주지 않게 매번 서버에 확인해요(no-cache)

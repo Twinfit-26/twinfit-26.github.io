@@ -89,6 +89,11 @@ const GUIDES = [
     { view: 'home', sel: ['.ds-cap', '.deco-sheet'], say: '방에는 놓을 수 있는 칸 수가 정해져 있다냥. 5레벨마다 한 칸씩 늘고, 코인으로도 늘릴 수 있다냥.' },
     { view: 'home', sel: ['.ds-presets', '.deco-sheet'], say: '마음에 드는 방 모습은 배치 저장 칸에 통째로 저장해 두고 한 번에 불러올 수 있다냥. 칸은 코인으로 열거나 월정액 중에 두 칸 더 생긴다냥. 다 꾸몄으면 \'다 됐어요\'를 눌러 달라냥!' },
   ] },
+  // 서버 ②-1 계정 (2026-12-13): 설정에 계정 칸이 보일 때(서버 계정) 처음 한 번 떠요. 게스트면 구글 연결을 권해요
+  { id: 'account', tab: 'basic', name: '내 계정·구글 연결', emoji: '🔑', view: 'settings', when: () => serverMode() && !!document.querySelector('.account-card .acct-row'), steps: [
+    { view: 'settings', sel: '.account-card', say: '여기가 네 계정이다냥! 닉네임은 처음에 내가 지어 줬는데, \'바꾸기\'로 마음대로 바꿀 수 있다냥. 친구 코드는 친구를 사귈 때 쓴다냥.' },
+    { view: 'settings', sel: '.account-card [data-action="google-link"]', skipIf: () => !document.querySelector('.account-card [data-action="google-link"]'), say: '게스트 계정은 이 기기에만 묶여 있다냥. 기기를 바꾸거나 브라우저를 지우면 나를 다시 못 만난다냥… 구글을 연결해 두면 어디서든 로그인할 수 있다냥! 7일 동안 안 오면 게스트 계정은 정리되니 꼭 자주 와 달라냥.' },
+  ] },
   // 상점은 UI 개선 3단계부터 꿈 탭의 '상점' 칸이에요: when 이 참일 때(상점 칸을 볼 때)만 저절로 떠요
   { id: 'shop', tab: 'dream', name: '상점과 재화', emoji: '🛍️', view: 'dream', when: () => state.dreamTab === 'shop', steps: [
     { view: 'dream', sel: '.wallet', enter: () => { state.dreamTab = 'shop'; state.shopTab = 'coin'; }, say: '재화는 세 가지다냥. 코인은 운동으로, 구름담요는 퀘스트·광고·결제로, 꿈조각은 뽑기에서 겹친 꿈으로 모인다냥. 헷갈리면 위쪽 재화를 하나씩 눌러 보라냥, 어디서 얻고 어디에 쓰는지 알려 주고 상점으로 바로 데려다준다냥!' },
