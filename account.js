@@ -195,11 +195,21 @@ const accountActions = {
   'auth-step': el => { state.authStep = el.dataset.step || ''; render(); },
   'server-cancel': async () => { await serverLogout(); },
   'google-login': async () => {
-    try { await Server.loginGoogle(); } catch (e) { toast(serverErrText(e)); }
+    try {
+      const acc = await Server.loginGoogle();
+      if (acc) afterNativeLogin(acc); // APK: 바로 돌아와요 (웹은 구글 창으로 갔다가 serverBoot 에서 이어져요)
+    } catch (e) { toast(serverErrText(e)); }
   },
   'google-link': async () => {
-    try { sessionStorage.setItem('twinfit.linking', '1'); await Server.linkGoogle(); }
-    catch (e) { sessionStorage.removeItem('twinfit.linking'); toast(serverErrText(e)); }
+    try {
+      sessionStorage.setItem('twinfit.linking', '1');
+      const acc = await Server.linkGoogle();
+      if (acc) { // APK
+        sessionStorage.removeItem('twinfit.linking');
+        syncAccountToLocal(); render();
+        toast('구글 계정을 연결했어요 ✨ 이제 다른 기기에서도 로그인할 수 있어요');
+      }
+    } catch (e) { sessionStorage.removeItem('twinfit.linking'); toast(serverErrText(e)); }
   },
   'nick-edit': () => {
     const u = me();
@@ -216,6 +226,16 @@ const accountActions = {
       </form>`);
   },
 };
+
+// APK 구글 로그인 뒤: 이 기기에 프로필이 있으면 바로 들어가고, 없으면 처음 설정·몸무게 칸이 떠요
+function afterNativeLogin(acc) {
+  db.session = userById(acc.user_id) ? acc.user_id : null;
+  state.lastStage = null;
+  saveDB();
+  syncAccountToLocal();
+  if (me()) toast(`${acc.nickname}님, 다시 만나서 반가워요!`);
+  go('home');
+}
 
 const accountChanges = {
   consent: async el => {

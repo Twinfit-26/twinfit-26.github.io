@@ -10,7 +10,37 @@ const SERVER_CONF = {
   url: 'https://wtgnnaotaqdkwlrzvejm.supabase.co',          // 개발용 twinfit-dev (서울). 운영용은 사용자가 지시할 때 바꿔요
   key: 'sb_publishable_h92lOn0R9zG97nwhlQPzvg_RKO6mppD',     // 공개 키 (RLS가 지켜요)
   docVersion: 'draft-2026-12-13',                            // 약관·개인정보 문서 판 (출시 전 전문가 검토 후 바꿔요)
+  // 구글 웹 OAuth 클라이언트 ID (공개 값). APK는 이 ID로 휴대폰 구글 로그인을 해요(안드로이드 클라이언트는 Google Cloud에 패키지 이름·SHA-1만 등록)
+  googleWebClientId: '406968042352-vka9jcndbo158brfukdd2nk93k3gcmqe.apps.googleusercontent.com',
 };
+
+/* ---------------------------------------------------------
+   APK: 휴대폰 구글 로그인 (@capgo/capacitor-social-login, 안드로이드 Credential Manager)
+   구글은 앱 안 웹 화면(WebView)의 구글 로그인을 막아서, APK에서는 휴대폰의 구글 계정 선택 창으로 ID 토큰을 받아
+   Supabase signInWithIdToken / linkIdentity 로 넘겨요. 번들러가 없어서 플러그인은 Capacitor.nativePromise 로 불러요.
+   --------------------------------------------------------- */
+const nativeGoogleReady = () => {
+  const cap = window.Capacitor;
+  return !!(cap && typeof cap.isNativePlatform === 'function' && cap.isNativePlatform()
+    && typeof cap.isPluginAvailable === 'function' && cap.isPluginAvailable('SocialLogin'));
+};
+let nativeGoogleInit = null;
+async function nativeGoogleIdToken() {
+  const cap = window.Capacitor;
+  if (!nativeGoogleInit) {
+    nativeGoogleInit = cap.nativePromise('SocialLogin', 'initialize', {
+      google: { webClientId: SERVER_CONF.googleWebClientId, mode: 'online', skipAuthOnlyAuthorizationAfterSignIn: true },
+    }).catch(e => { nativeGoogleInit = null; throw e; });
+  }
+  await nativeGoogleInit;
+  // nonce: 구글에는 해시를, Supabase에는 원래 값을 줘요 (토큰을 다른 곳에서 다시 쓰지 못하게)
+  const raw = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
+  const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(raw))), b => b.toString(16).padStart(2, '0')).join('');
+  const res = await cap.nativePromise('SocialLogin', 'login', { provider: 'google', options: { nonce: hash, style: 'standard' } });
+  const token = res && res.result && res.result.idToken;
+  if (!token) throw new Error('구글에서 로그인 정보를 받지 못했어요.');
+  return { token, nonce: raw };
+}
 
 let sbInstance = null;
 function sbClient() {
@@ -33,6 +63,9 @@ function serverErrText(e) {
   if (/provider is not enabled|Unsupported provider/i.test(m)) return '구글 로그인이 아직 준비되지 않았어요.';
   if (/manual linking is disabled/i.test(m)) return '구글 연결이 아직 준비되지 않았어요.';
   if (/identity.*already|already linked|identity_already_exists/i.test(m)) return '이 구글 계정은 이미 다른 트윈핏 계정에 연결돼 있어요. 로그아웃한 뒤 \'구글 계정으로 로그인\'을 써 주세요.';
+  if (/cancel|canceled|cancelled|User cancel/i.test(m)) return '구글 로그인을 그만뒀어요.';
+  if (/No credentials|no credential|NoCredential/i.test(m)) return '이 휴대폰에 구글 계정이 없어요. 휴대폰 설정에서 구글 계정을 먼저 추가해 주세요.';
+  if (/Developer console is not set up|28444|DEVELOPER_ERROR/i.test(m)) return '앱의 구글 로그인 설정이 아직 맞지 않아요. (안드로이드 클라이언트 SHA-1 확인)';
   if (/rate limit|too many/i.test(m)) return '잠시 뒤 다시 해 주세요. (요청이 너무 많아요)';
   // 서버 함수가 낸 한글 문구는 그대로 보여줘요
   if (/[가-힣]/.test(m)) return m.replace(/^.*?:\s*/, '').trim() || m;
@@ -137,20 +170,36 @@ const Server = {
 
   // 게스트에 구글 연결 (웹): 구글 창으로 갔다가 이 페이지로 돌아와요
   async linkGoogle() {
+    if (nativeGoogleReady()) { // APK: 페이지를 떠나지 않고 바로 연결돼요
+      const { token, nonce } = await nativeGoogleIdToken();
+      const { error } = await sbClient().auth.linkIdentity({ provider: 'google', token, nonce });
+      if (error) throw error;
+      return this.touch();
+    }
     const { error } = await sbClient().auth.linkIdentity({ provider: 'google', options: { redirectTo: serverReturnUrl() } });
     if (error) throw error;
+    return null; // 웹: 구글 창으로 갔다가 돌아와요
   },
 
   // 이미 구글을 연결한 계정으로 로그인 (새 기기·새 브라우저)
   async loginGoogle() {
+    if (nativeGoogleReady()) {
+      const { token, nonce } = await nativeGoogleIdToken();
+      const { error } = await sbClient().auth.signInWithIdToken({ provider: 'google', token, nonce });
+      if (error) throw error;
+      return this.touch();
+    }
     const { error } = await sbClient().auth.signInWithOAuth({ provider: 'google', options: { redirectTo: serverReturnUrl() } });
     if (error) throw error;
+    return null;
   },
 
   async signOut() {
     const sb = sbClient();
     this.account = null; this.userId = null;
     if (sb) { try { await sb.auth.signOut({ scope: 'local' }); } catch (e) { console.warn('로그아웃 정리 실패', e); } }
+    // APK: 다음 로그인 때 다른 구글 계정을 고를 수 있게 휴대폰 쪽 구글 로그인도 끊어요
+    if (nativeGoogleReady() && nativeGoogleInit) { try { await window.Capacitor.nativePromise('SocialLogin', 'logout', { provider: 'google' }); } catch (e) { /* 이미 끊김 */ } }
   },
 
   async deleteAccount(nickname) {
