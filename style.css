@@ -621,8 +621,6 @@ textarea { font: inherit; color: inherit; }
 /* ---------- 냥이 방 추가 소품 ---------- */
 .room-item.slot-sill { right: 9%; top: 23%; width: 11%; }
 .room-item.slot-wall2 { left: 25%; top: 8%; width: 13%; }
-.room-mobile { position: absolute; left: 50%; top: 0; transform: translateX(-50%); font-size: clamp(20px, 6vw, 28px); z-index: 1; }
-.room-mobile::before { content: ""; position: absolute; left: 50%; top: -20px; width: 2px; height: 22px; background: rgba(91, 58, 41, .35); }
 .room-guest { position: absolute; left: 21%; bottom: 4%; font-size: clamp(26px, 8vw, 38px); border: 0; background: none; padding: 0; z-index: 2; animation: guest-hop 2.4s ease-in-out infinite; filter: drop-shadow(0 3px 2px rgba(91, 58, 41, .2)); }
 @keyframes guest-hop { 0%, 70%, 100% { transform: translateY(0); } 80% { transform: translateY(-8px); } }
 .room-gift { position: absolute; left: 50%; bottom: 8%; transform: translateX(-50%); font-size: 44px; border: 0; background: none; animation: bump 1.2s ease infinite; z-index: 2; }
@@ -1401,7 +1399,6 @@ img.full-belly { transform: scaleX(1.12); transform-origin: 50% 100%; animation:
 .ts-log { margin-top: 10px; font-size: 13px; }
 .ts-log summary { cursor: pointer; font-weight: 700; color: var(--ink-2); }
 .ts-log ul { margin: 6px 0 0; padding-left: 18px; color: var(--ink-2); }
-.room-trophy { position: absolute; right: 19%; bottom: 53%; font-size: clamp(16px, 5vw, 24px); z-index: 1; filter: drop-shadow(0 2px 2px rgba(91, 58, 41, .25)); }
 [data-theme="dark"] .tower-season .mini-bar { background: #30254A; }
 
 /* 스테이지 휴식 타이머 (2026-12-12) */
@@ -1545,8 +1542,6 @@ li .rv-acts { margin-top: 0; flex: none; }
 .raid-create label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
 .raid-create .chip.emb { flex-direction: row; }
 .raid-create .chip.emb input { margin-right: 4px; }
-.room-raid { position: absolute; right: 22%; bottom: 53%; font-size: clamp(14px, 4.4vw, 21px); z-index: 1; filter: drop-shadow(0 2px 2px rgba(91, 58, 41, .25)); }
-.room-raid .hard { filter: drop-shadow(0 0 4px #E0A100); }
 
 /* ---------- 55번 휴식일 ---------- */
 .cal-cell.rest { background: var(--surface-2); box-shadow: inset 0 0 0 1.5px var(--line); }
@@ -1604,7 +1599,6 @@ body.tour-free #tabbar { z-index: 46; }
 .guide-again { margin: 10px 0 0; }
 .unlock-list { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; margin: 8px 0 4px; }
 .unlock-list p { width: 100%; margin: 0 0 2px; }
-.room-book { position: absolute; left: 30%; bottom: 53%; font-size: clamp(14px, 4.4vw, 21px); z-index: 1; filter: drop-shadow(0 2px 2px rgba(91, 58, 41, .25)); }
 [data-theme="dark"] .free-pull-card { background: linear-gradient(135deg, #3A2E26, #3A2832); }
 [data-theme="dark"] .guide-titles .gt.got { background: #4A3828; }
 
@@ -1752,3 +1746,87 @@ body.tour-free #tabbar { z-index: 46; }
 /* 상태 카드가 왼쪽 위를 덮으니, 그 자리의 벽 물건은 카드 아래로 내려요 (직접 옮긴 물건은 그대로) */
 .room:has(.care-card) .room-item.slot-wall { top: 44%; left: 4%; width: 13%; }
 .room:has(.care-card) .room-item.slot-wall2 { top: 44%; left: 18%; width: 11%; }
+
+/* =========================================================
+   3D 최소판 (2026-12-13, cat3d.js): 홈 냥이 방을 3D 캔버스로
+   - .r3d 칸에 캔버스를 붙이고, 준비되면(.is3d) 2D 방 그림을 숨겨요. 고양이 버튼은 3D 고양이를 따라다니는 투명 버튼
+   - 상태 카드·돌봄 버튼·말풍선·손님·날씨 표·밤 조명은 지금처럼 HTML로 위에
+   ========================================================= */
+.room .r3d { position: absolute; inset: 0; z-index: 0; opacity: 0; transition: opacity .25s ease; pointer-events: none; }
+.room.is3d .r3d { opacity: 1; }
+.r3d-canvas { display: block; width: 100%; height: 100%; }
+.room.is3d > .window, .room.is3d > .shelf, .room.is3d > .room-item, .room.is3d > .wx-fx { display: none; }
+.room.is3d .cat-slot { bottom: auto; transform: none; translate: none; scale: none; aspect-ratio: auto; transition: left .1s linear, top .1s linear, width .1s linear, height .1s linear; }
+.room.is3d .cat-slot > :not(.care-pop):not(.nap-z) { visibility: hidden; }
+.room.is3d .cat-btn::after { display: none; }
+.room.is3d .cat-slot .nap-z { position: absolute; right: 0; top: 0; }
+.room.is3d .cat-btn:focus-visible { outline-offset: 2px; }
+/* 3D 꾸미기: 3D 물건 위에 투명 손잡이 (decor.js handleRect · cat3d 'itemrects'). 끌기·화살표·Delete·✕는 2D와 같아요 */
+.room.is3d.editing > .room-item, .room.is3d.editing > .room-deco { display: block; background: transparent; padding: 0; border-radius: 10px; filter: none; transition: left .08s linear, top .08s linear, width .08s linear, height .08s linear; }
+.room.is3d.editing > .room-item > :not(.deco-x), .room.is3d.editing > .room-deco > :not(.deco-x) { visibility: hidden; }
+.room.is3d.editing > .dragging { transform: none; box-shadow: none; transition: none; outline-style: solid; background: rgba(255, 255, 255, .14); }
+.room.is3d.editing > .deco-mobile::before { display: none; }
+
+/* =========================================================
+   71번 치장 보관함 · 방 배치 저장 (decor.js)
+   - .room-deco: 보상 소품·모빌·기념품 2D 그림 (3D 방에선 3D 모델로 그려서 안 나와요). 가구는 예전처럼 .room-item
+   - 꾸미는 중: 방 물건마다 ✕(보관함에 넣기), 방 아래 보관함 시트(가로로 넘기는 물건 줄 + 배치 저장 칸)
+   ========================================================= */
+.room-deco { position: absolute; display: grid; place-items: center; line-height: 1; z-index: 1; filter: drop-shadow(0 2px 2px rgba(91, 58, 41, .25)); }
+.room-deco .emoji { font-size: clamp(18px, 5.4vw, 26px); }
+.room-deco.hard .emoji { filter: drop-shadow(0 0 4px #E0A100); }
+.room-deco.deco-mobile .emoji { font-size: clamp(20px, 6vw, 28px); }
+.room-deco.deco-mobile::before { content: ""; position: absolute; left: 50%; top: -20px; width: 2px; height: 22px; background: rgba(91, 58, 41, .35); }
+.room.editing .room-deco { background: rgba(255, 255, 255, .35); border-radius: 12px; padding: 4px; cursor: grab; touch-action: none; z-index: 3; outline: 2px dashed rgba(226, 101, 44, .7); outline-offset: 1px; }
+.room.editing .room-deco:focus-visible { outline: 3px solid var(--primary); }
+.room.editing .room-deco.dragging { cursor: grabbing; transform: scale(1.08); box-shadow: 0 8px 16px rgba(91, 58, 41, .25); }
+.room.editing .deco-mobile::before { display: none; }
+.room.editing .room-item, .room.editing .room-deco { overflow: visible; }
+.deco-x { position: absolute; right: -9px; top: -9px; width: 22px; height: 22px; border-radius: 50%; border: 2px solid #fff; background: var(--ink); color: #fff; font-size: 11px; font-weight: 800; line-height: 1; display: grid; place-items: center; padding: 0; cursor: pointer; z-index: 4; }
+.deco-x:focus-visible { outline: 3px solid var(--primary); outline-offset: 1px; }
+.room.editing.drop-in { box-shadow: inset 0 0 0 4px var(--mint); }
+.room-tools .room-cap { margin-left: auto; }
+.room-tools .room-dex + .room-cap { margin-left: 0; }
+.new-dot { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--danger); color: #fff; font-size: 11px; font-weight: 800; line-height: 1; vertical-align: middle; }
+.deco-sheet { margin-top: 10px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius) var(--radius) var(--radius-sm) var(--radius-sm); box-shadow: 0 -6px 18px rgba(91, 58, 41, .08); padding: 12px 12px 10px; transition: box-shadow .15s; }
+.deco-sheet.drop-in { box-shadow: inset 0 0 0 3px var(--mint), 0 -6px 18px rgba(91, 58, 41, .08); }
+.ds-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ds-head > b { font-size: 16px; }
+.ds-cap { font-size: 13px; font-weight: 700; color: var(--ink-2); background: var(--surface-2); border-radius: 999px; padding: 3px 10px; margin-right: auto; }
+.ds-cap.full { color: var(--danger); background: var(--danger-soft); }
+.ds-sub { margin: 6px 0 8px; }
+.ds-tabs { display: flex; gap: 6px; overflow-x: auto; padding: 2px 1px 4px; scrollbar-width: none; }
+.ds-chip { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--line); background: var(--surface-2); color: var(--ink-2); border-radius: 999px; padding: 5px 11px; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; white-space: nowrap; }
+.ds-chip .num { font-size: 11px; color: var(--ink-3); }
+.ds-chip.on { background: var(--ink); border-color: var(--ink); color: #fff; }
+.ds-chip.on .num { color: rgba(255, 255, 255, .75); }
+.ds-chip:focus-visible { outline: 3px solid var(--primary); outline-offset: 1px; }
+.room-tools.editing .btn { white-space: nowrap; flex: 0 0 auto; }
+[data-theme="dark"] .ds-chip.on { background: #F4EAE2; border-color: #F4EAE2; color: #1F1916; }
+.ds-strip { display: flex; gap: 8px; overflow-x: auto; padding: 8px 2px 8px; scroll-snap-type: x proximity; overscroll-behavior-x: contain; }
+.ds-strip .empty { flex: 1; }
+.ds-cell { position: relative; flex: 0 0 84px; scroll-snap-align: start; display: grid; justify-items: center; gap: 2px; padding: 8px 4px 6px; border-radius: var(--radius-sm); border: 1px solid var(--line); background: var(--surface-2); color: var(--ink); font: inherit; cursor: pointer; touch-action: pan-x; user-select: none; -webkit-user-select: none; }
+.ds-cell:hover { border-color: var(--primary); }
+.ds-cell:focus-visible { outline: 3px solid var(--primary); outline-offset: 1px; }
+.ds-cell.is-new { border-color: var(--danger); }
+.ds-cell b { font-size: 12px; line-height: 1.2; text-align: center; word-break: keep-all; }
+.ds-art { height: 40px; display: grid; place-items: center; font-size: 28px; pointer-events: none; }
+.ds-art img { height: 40px; width: auto; mix-blend-mode: multiply; }
+.ds-art .hard { filter: drop-shadow(0 0 4px #E0A100); }
+.ds-n { font-size: 11px; color: var(--ink-2); }
+.ds-new { position: absolute; top: -6px; right: -4px; font-style: normal; font-size: 10px; font-weight: 800; color: #fff; background: var(--danger); border-radius: 999px; padding: 2px 5px; }
+.ds-presets { display: flex; align-items: center; gap: 10px; border-top: 1px dashed var(--line); padding-top: 10px; margin-top: 2px; }
+.ds-ptitle { display: grid; line-height: 1.25; flex: 0 0 auto; }
+.ds-ptitle small { font-size: 11px; }
+.ds-slots { display: flex; gap: 6px; overflow-x: auto; padding: 4px 2px; scrollbar-width: none; }
+.ds-slot { flex: 0 0 52px; height: 52px; display: grid; place-items: center; align-content: center; gap: 1px; border-radius: 12px; border: 1px dashed var(--line); background: var(--surface-2); color: var(--ink); font: inherit; cursor: pointer; padding: 0; }
+.ds-slot b { font-size: 15px; }
+.ds-slot small { font-size: 10px; color: var(--ink-2); }
+.ds-slot.full { border-style: solid; border-color: var(--primary); background: var(--primary-soft); }
+.ds-slot.locked { opacity: .75; }
+.ds-slot:focus-visible { outline: 3px solid var(--primary); outline-offset: 1px; }
+.ds-preview { font-size: 24px; letter-spacing: 2px; text-align: center; margin: 8px 0; word-break: break-all; }
+.deco-ghost { position: fixed; z-index: 9999; pointer-events: none; transform: translate(-50%, -50%) scale(1.15); font-size: 34px; filter: drop-shadow(0 6px 8px rgba(91, 58, 41, .3)); }
+.deco-ghost img { height: 48px; width: auto; }
+[data-theme="dark"] .deco-x { background: #F4EAE2; color: #1F1916; border-color: #1F1916; }
+[data-theme="dark"] .ds-art img { mix-blend-mode: normal; }

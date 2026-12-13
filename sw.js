@@ -9,16 +9,19 @@
    ========================================================= */
 'use strict';
 
-const CACHE = 'twinfit-v18';
+const CACHE = 'twinfit-v21';
 const META = 'twinfit-meta';          // 알림 설정을 앱과 주고받는 곳 (앱의 localStorage는 여기서 못 읽어요)
 const REMINDER_URL = './__reminder.json';
 const SHELL = [
-  './', './index.html', './style.css', './catalog.js', './features.js', './stage.js', './rivals.js', './raids.js', './rest.js', './guide.js', './care.js', './weather.js', './app.js', './manifest.webmanifest',
+  './', './index.html', './style.css', './catalog.js', './features.js', './stage.js', './rivals.js', './raids.js', './rest.js', './guide.js', './care.js', './weather.js', './decor.js', './app.js', './manifest.webmanifest',
   './assets/logo.webp', './assets/icon-192.png', './assets/icon-512.png',
   ...[0, 1, 2, 3, 4, 5].map(n => `./assets/cat-${n}.webp`),
   ...['walk', 'pilates', 'hike', 'cycle'].map(n => `./assets/ex-${n}.webp`),
   ...['walk', 'pilates', 'hike', 'cycle'].map(n => `./assets/ex-${n}-sheet.webp`),
   ...['toy', 'milk', 'ball', 'gold', 'plant', 'frame'].map(n => `./assets/item-${n}.webp`),
+  // 3D 최소판 (2026-12-13): 생활 규칙·3D 그리기·three 묶음·고양이 모델. 모델 주소의 ?v=는 cat3d.js MODEL_VER와 같게 맞춰요
+  './catlife.js', './cat3d.js', './lib/three-lite.js', './assets/3d/cat.glb?v=1', './assets/3d/cat-basic.webp?v=1',
+  // 3D 방 치장(71번): assets/3d/decor/<이름>.glb(?v=cat3d.js DECOR_VER)는 여기 안 넣어요. 방에 놓은 것만 처음 볼 때 받아 저장해요(저장본 먼저)
 ];
 
 self.addEventListener('install', e => {

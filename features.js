@@ -83,6 +83,7 @@ function normalizeExtra(u) {
   normalizeRest(u);    // 55번 휴식일 (rest.js)
   normalizeGuide(u);   // 기능 해금 · 헬냥이 안내서 (guide.js)
   normalizeCare(u);    // 59·60·52번 돌봄·포만감·친밀도 (care.js)
+  normalizeDecor(u);   // 71번 치장 보관함·방 배치 저장 (decor.js) — 스테이지·레이드·안내서 다음에 (보상 소품을 봐요)
 }
 /* 경험치가 생기기 전의 기록으로 경험치를 계산해요 (운동 시간 + 출석·식단·일기) */
 function backfillExp(u) {
@@ -143,6 +144,7 @@ function seedDemoExtra(u) {
   u.lvRewarded = levelInfo(u.exp).level;
   // 59·60·52번: 친밀도 '친구'(420점), 포만감 60, 사료 2·간식 1개 (지금부터 계산해요)
   Object.assign(u.care, { full: 60, bond: 420, at: t, shown: bondStageOf(420), food: { feed: 2, snack: 1 } });
+  seedDemoDecor(u); // 71번: 방에 공·메달·레이드 소품, 보관함에 메달 1개·화분(새 물건) (decor.js)
 }
 
 /* ---------------------------------------------------------
@@ -327,7 +329,7 @@ function showLevelUps() {
   openModal(`<div class="modal-art lv-pop">${L.title.badge}</div>
     <h3>레벨 업! Lv.${last.level}</h3>
     ${titles.length ? `<p>새 칭호 <b>${titles[titles.length - 1].title.badge} ${titles[titles.length - 1].title.name}</b>을(를) 얻었어요!</p>` : '<p>꾸준히 움직인 만큼 헬냥이도 자랐다냥!</p>'}
-    <ul class="got-list">${ups.map(x => `<li>Lv.${x.level} 보상: ${rewardText(x.reward)}</li>`).join('')}</ul>
+    <ul class="got-list">${ups.map(x => `<li>Lv.${x.level} 보상: ${rewardText(x.reward)}${x.level % DECOR.slotEveryLv === 0 ? ' · 🪑 냥이 방 +1칸' : ''}</li>`).join('')}</ul>
     ${opened.length ? `<div class="unlock-list"><p><b>🔓 새 기능이 열렸다냥!</b></p>${opened.map(x => `<button class="btn btn-secondary btn-sm" data-action="guide-goto" data-view="${x.view}">${x.emoji} ${x.name} 보러 가기</button>`).join('')}</div>` : ''}
     <div class="modal-actions"><button class="btn btn-primary" data-action="close-modal">좋아요</button></div>`);
 }
@@ -516,7 +518,7 @@ function sendHome(u, k) {
 function guestToday(u) {
   if (sentHome(u, 'guest')) return null;
   const d = dayKey();
-  const ok = GUESTS.filter(g => g.needs.every(id => (u.inventory[id] || 0) > 0));
+  const ok = GUESTS.filter(g => g.needs.every(id => placedHas(u, id))); // 71번: 방에 놓인 물건만 봐요
   if (!ok.length || hashStr(u.id + d) / 4294967296 > GUEST_VISIT_CHANCE) return null;
   return ok[hashStr(d + ':' + u.id) % ok.length];
 }
@@ -710,46 +712,42 @@ function progressBar(cur, goal, label) {
 /** 프로토타입 안내 한 줄. dev=true 인 개발 메모(임시값·코드 위치)는 설정 › 테스트 도구에서 켰을 때만 보여요 */
 const protoNote = (text, dev = false) => (dev && !db.devNotes ? '' : `<p class="proto-note${dev ? ' dev' : ''}">🧪 ${text}</p>`);
 
-/* 냥이 방 (9번 방꾸미기 + 1번 배경 + 25번 손님 + 28번 시즌 치장템 + 22번 산책) */
+/* 냥이 방 (9번 방꾸미기 + 1번 배경 + 25번 손님 + 22번 산책 + 71번 보관함: 방에 놓인 치장만 보여요) */
 function roomHTML(u, p, pop) {
-  const owned = ITEMS.filter(it => it.slot && (u.inventory[it.id] || 0) > 0);
+  syncDecor(u);
+  const dm = decorMap(u);
+  const owned = placedOf(u).map(x => dm[x.k]).filter(Boolean);
   const guest = guestToday(u);
   const fguest = friendGuestToday(u); // 42번: 친구 고양이 손님
-  const season = seasonOf();
-  const mobileId = u.seasonItems.includes(season.id) ? season.id : u.seasonItems[u.seasonItems.length - 1];
-  const mobile = mobileId ? SEASON_ITEMS[Number(mobileId.split('-')[1])] : null;
   const bg = bgById(currentBgId(u));
   const ws = walkState(u);
   const label = `냥이 방(${bg.name}): ${ws === 'out' ? '헬냥이는 산책 중' : STAGES[p.stage].name + ' 고양이' + ((u.rest ? restToday(u) : u.napping) ? ', 낮잠 중' : '')}${owned.length ? ', ' + owned.map(i => i.name).join(', ') : ''}${guest ? ', 손님 ' + guest.name : ''}${fguest ? `, ${fguest.nick}네 ${fguest.cat}` : ''}`;
-  const editing = !!state.roomEdit && owned.length > 0;
-  const posStyle = it => { const q = u.roomPos[it.id]; return q ? ` style="left:${q.x}%;top:${q.y}%;right:auto;bottom:auto"` : ''; };
-  const itemHTML = it => {
-    const inner = `${itemArt(it)}${u.inventory[it.id] > 1 ? `<span class="count">×${u.inventory[it.id]}</span>` : ''}`;
-    return editing
-      ? `<button class="room-item slot-${it.slot}" data-drag="${it.id}"${posStyle(it)} aria-label="${esc(it.name)} 옮기기. 끌거나 화살표 키로 움직여요">${inner}</button>`
-      : `<div class="room-item slot-${it.slot}${it.moves ? ' moves' : ''}${blendCls(ASSETS.item[it.id])}"${posStyle(it)} title="${it.name}">${inner}</div>`;
-  };
+  const editing = !!state.roomEdit && careable(u); // 71번: 내 방에서만 꾸며요 (친구 방 X)
   const mood = moodOf(u);
   const nap = u.rest ? restToday(u) : !!u.napping; // 55번 휴식일: 하루 종일 낮잠 (봇 친구 방은 napping)
   const mine = careable(u) && !editing; // 59·70번: 내 방에서는 고양이를 누르면 돌봄 버튼이 펼쳐져요
   const catInner = `${catArt(p.stage, { skin: equippedSkin(u), full: mood && mood.full })}${nap ? '<span class="nap-z" aria-hidden="true">💤</span>' : ''}${mine ? careFxHTML() : ''}`;
   const catCls = `cat-slot${pop ? ' pop' : ''}${nap ? ' napping' : ''}${equippedSkin(u).id === 'basic' ? blendCls(ASSETS.cat[p.stage]) : ''}`;
+  // 3D 최소판: 3D 칸(.r3d)이 있으면 cat3d가 캔버스를 붙여요. 준비되면(is3d) 2D 방·고양이·물건 그림은 숨기고
+  // 고양이 버튼은 3D 고양이를 따라다니는 투명 버튼으로 남아요(키보드·화면 읽기·안내서 그대로).
+  // 꾸미기도 3D 그대로: 방 물건마다 3D 물건 위에 투명 손잡이(끌기·화살표·Delete·✕)가 따라다녀요(decorRoomHTML, decor.js D7)
+  const use3d = typeof view3dOn === 'function' && view3dOn(u) && state.view === 'home';
+  const is3d = use3d && typeof cat3dReady === 'function' && cat3dReady();
+  const r = is3d && state.cat3dRect;
+  const catPos = r ? ` style="left:${r.x}%;top:${r.y}%;width:${r.w}%;height:${r.h}%"` : '';
   const cat = ws === 'out'
     ? `<div class="away-sign"><span aria-hidden="true">🐾</span><b>산책 중</b><span class="num" data-live="walk">${fmtLeft(walkEnd(u) - now())}</span></div>`
     : mine
-      ? `<button type="button" class="${catCls}${careCatCls(u)}" data-action="care-toggle" aria-expanded="${!!state.careOpen}" aria-label="헬냥이 돌보기: 밥·사료·간식·쓰다듬기·놀아주기">${catInner}</button>`
-      : `<div class="${catCls}">${catInner}</div>`;
+      ? `<button type="button" class="${catCls}${careCatCls(u)}"${catPos} data-action="care-toggle" aria-expanded="${!!state.careOpen}" aria-label="헬냥이 돌보기: 밥·사료·간식·쓰다듬기·놀아주기">${catInner}</button>`
+      : `<div class="${catCls}"${catPos}>${catInner}</div>`;
   const wxLabel = careable(u) ? weatherLabel() : '';
-  return `<div class="room bg-${bg.id}${editing ? ' editing' : ''}${careable(u) ? weatherRoomCls() : ''}" ${editing ? 'role="group" aria-label="냥이 방 꾸미기: 물건을 끌어서 옮겨요"' : `role="${mine ? 'group' : 'img'}" aria-label="${esc(label)}${wxLabel ? ', 창밖 ' + esc(wxLabel) : ''}"`} data-room>
+  return `<div class="room bg-${bg.id}${editing ? ' editing' : ''}${is3d ? ' is3d' : ''}${careable(u) ? weatherRoomCls() : ''}" ${editing ? 'role="group" aria-label="냥이 방 꾸미기: 물건을 끌어서 옮기고, 보관함으로 끌면 넣어요"' : `role="${mine ? 'group' : 'img'}" aria-label="${esc(label)}${wxLabel ? ', 창밖 ' + esc(wxLabel) : ''}"`} data-room>
+      ${use3d ? '<div class="r3d" data-cat3d aria-hidden="true"></div>' : ''}
       ${careable(u) ? weatherFxHTML() : ''}
       <div class="window"></div>
       <div class="shelf"></div>
-      ${mobile ? `<div class="room-mobile" title="${mobile.name}">${mobile.emoji}</div>` : ''}
-      ${u.stage ? towerTrophyHTML(u) : ''}
       ${u.rivals ? rivalShelfHTML(u) : ''}
-      ${u.raids ? raidPropsHTML(u) : ''}
-      ${u.guide && u.guide.book ? `<div class="room-book" title="${GUIDE_BOOK.name}" aria-hidden="true">${GUIDE_BOOK.emoji}</div>` : ''}
-      ${owned.map(itemHTML).join('')}
+      ${decorRoomHTML(u, editing, is3d)}
       ${cat}
       ${guest && ws !== 'out' ? `<button class="room-guest" data-action="detail" data-kind="guest" data-id="${guest.id}" data-room="1" title="${esc(guest.name)}">${guest.emoji}</button>` : ''}
       ${fguest && ws !== 'out' ? `<button class="room-friend" data-action="friend-open" data-id="${fguest.id}" data-room="1" aria-label="놀러 온 친구 고양이: ${fguest.nick}네 ${fguest.cat}">${catSVG(fguest.stage, { skin: skinById(fguest.skin) })}</button>` : ''}
@@ -758,6 +756,56 @@ function roomHTML(u, p, pop) {
       ${mine && ws !== 'out' ? careRingHTML(u) : ''}
     </div>`;
 }
+/* 3D 최소판 (2026-12-13, docs/3D_기획.md 10절): 냥이 방 장면 설명서.
+   앱 데이터 → 평범한 객체. cat3d.js는 이것만 보고 그려요(앱 안쪽을 몰라요). 같은 상태면 늘 같은 결과라 단위 테스트로 시험해요.
+   - body: 진행률 0% → +1(가장 통통), 100% → −0.3(살짝 날씬). 시작보다 늘면 +1
+   - life: 생활 규칙(catlife.js)이 쓰는 앱 데이터 요약 (새로 저장하는 값 없음) */
+function body3d(p) {
+  if (p.gained) return 1;
+  return Math.round(clamp(1 - 1.3 * p.achieved / 100, -0.3, 1) * 1000) / 1000;
+}
+function room3dSpec(u) {
+  const p = progressOf(u), ws = walkState(u), mine = careable(u), t = now(), d = new Date(t);
+  const w = mine && typeof weatherNow === 'function' ? weatherNow() : null;
+  const wx = w ? { kind: w.kind, tod: wxTod(w), dust: !!wxDusty(w) } : null;
+  const nap = u.rest ? restToday(u) : !!u.napping;
+  const last = u.workouts.length ? u.workouts[u.workouts.length - 1].t : 0;
+  const bc = state.bondChange && state.bondChange.until > Date.now() ? state.bondChange : null;
+  return {
+    scene: 'room',
+    theme: currentBgId(u),
+    // 방에 놓인 물건 전부(71번, 같은 물건도 하나하나). i = u.room.placed 순서(꾸미기 손잡이와 짝), pos = 2D 자리(방 안 %, 가구는 null이면 원래 자리),
+    // box = 2D 자리 상자(decorBox). 가구: 털실 공은 3D 공, 나머지는 지금 그림을 판자에. 치장(보상 소품·탑·안내서·모빌·기념품): 3D 모델(decorModel)
+    items: (() => {
+      const dm = decorMap(u);
+      return placedOf(u).map((x, i) => {
+        const d = dm[x.k];
+        if (!d) return null;
+        const pos = x.x != null ? { x: x.x, y: x.y } : null, box = decorBox(x.k, d.item);
+        if (d.item) { const it = d.item; return { i, k: x.k, kind: 'item', id: it.id, slot: it.slot, pos, box, img: asset(ASSETS.item[it.id]) || null, moves: !!it.moves }; }
+        return { i, k: x.k, kind: 'deco', pos, box, model: decorModel(x.k), emoji: d.emoji, hard: !!d.hard };
+      }).filter(Boolean);
+    })(),
+    editing: !!state.roomEdit && mine,
+    weather: wx,
+    cat: { present: ws !== 'out', body: body3d(p), skin: equippedSkin(u).id, sleep: nap },
+    life: {
+      hour: d.getHours(), min: d.getMinutes(),
+      full: u.care ? Math.round(u.care.full) : 70,
+      bond: u.care ? bondStageOf(u.care.bond) : 2,
+      mood: u.care ? moodScore(u) : 50,
+      exMin: Math.floor(todayStats(u).exMin),
+      rest: nap, walk: ws,
+      hasBall: placedHas(u, 'ball'),
+      greet: state.greetUntil > Date.now(),
+      bondUp: bc ? bc.up : null,
+      justWorked: last > 0 && t - last < 5 * 60 * 1000,
+      wx,
+    },
+    mine,
+  };
+}
+
 /* 손님이 처음 오면 도감에 등록해요 (홈을 그린 뒤 호출) */
 function noteGuest(u) {
   noteFriendGuest(u);
@@ -1122,7 +1170,7 @@ function viewRecord(u) {
 function viewDream(u) {
   const tab = state.dreamTab || 'gacha';
   const body = tab === 'deco' ? decoHTML(u) : tab === 'shop' ? shopHTML(u) : tab === 'exchange' ? (isOpen(u, 'exchange') ? exchangeHTML(u) : lockedCard('exchange')) : freePullCard(u) + gachaHTML(u);
-  const sub = tab === 'shop' ? ((state.shopTab || 'coin') === 'coin' ? '산 물건은 홈 화면 냥이 방에 놓여요' : '프로토타입이라 실제 결제는 되지 않아요')
+  const sub = tab === 'shop' ? ((state.shopTab || 'coin') === 'coin' ? '산 물건은 보관함에 들어가요 · 홈 \'꾸미기\'에서 방에 놓아요' : '프로토타입이라 실제 결제는 되지 않아요')
     : tab === 'deco' ? '꿈에서 얻은 모습과 방 물건을 골라요' : '운동하고 잠든 헬냥이는 꿈속에서 다른 모습이 돼요';
   return `${appBar(u)}
   <header class="page-head"><div><h2>꿈</h2><p>${sub}</p></div></header>
@@ -1216,20 +1264,7 @@ function decoHTML(u) {
   </section>
   ${inventoryCard(u)}`;
 }
-/* 보관함: 상점에서 산 방 물건 (UI 개선 2단계: 내 정보에서 꾸미기로 옮겼어요) */
-function inventoryCard(u) {
-  const have = ITEMS.filter(it => (u.inventory[it.id] || 0) > 0).length;
-  return `<section class="card inventory-card">
-    <div class="card-head"><h3>보관함</h3><span class="small muted num">${have} / ${ITEMS.length}</span></div>
-    <p class="small muted" style="margin:-4px 0 12px">상점에서 산 물건은 냥이 방에 놓여요. 홈의 '배치 바꾸기'로 자리를 옮길 수 있어요.</p>
-    <div class="inv-grid">
-      ${ITEMS.map(it => {
-        const n = u.inventory[it.id] || 0;
-        return `<div class="inv${n ? '' : ' none'}"><div class="inv-art">${itemArt(it)}</div><div class="inv-name">${it.name}</div><div class="inv-count">${n}개</div></div>`;
-      }).join('')}
-    </div>
-  </section>`;
-}
+/* 보관함 칸(inventoryCard)은 71번부터 decor.js 에 있어요 */
 function exchangeHTML(u) {
   const items = [...SKINS, ...BACKGROUNDS].filter(x => x.rank && !owns(u, x));
   const row = x => {
@@ -1348,6 +1383,7 @@ function viewSettings(u) {
     <p class="small muted" style="margin:-8px 0 0">이 브라우저의 모든 계정에 적용돼요.</p>
     ${fullscreenRow()}
     ${weatherRow()}
+    ${view3dRow()}
   </section>
   <section class="card">
     <div class="card-head"><h3>몸 정보 보여주기</h3></div>
@@ -1531,7 +1567,7 @@ const featureActions = {
       u.seasonPass[se.id] = true;
       if (!u.seasonItems.includes(se.id)) u.seasonItems.push(se.id);
       confetti(40);
-      afterGain(`시즌 패스 시작! ${se.item.name}이(가) 냥이 방에 달렸어요`, 'ok');
+      afterGain(`시즌 패스 시작! ${se.item.name}이(가) 보관함에 들어왔어요. 홈 '꾸미기'에서 방에 달아 주세요`, 'ok');
     });
   },
 
@@ -1800,69 +1836,8 @@ const featureForms = {
 };
 
 /* ---------------------------------------------------------
-   F25. 방꾸미기: 물건을 끌어서 원하는 자리에 놓아요 (9번)
-   '배치 바꾸기'를 누르면 방이 편집 상태가 되고, 손가락·마우스로 끌거나 화살표 키로 옮겨요.
+   F25. 방꾸미기 (9번) → 71번 치장 보관함·방 배치 저장으로 넓혔어요: decor.js (꾸미기 도구·끌기·보관함 시트)
    --------------------------------------------------------- */
-function roomEditBar(u) {
-  const owned = ITEMS.filter(it => it.slot && (u.inventory[it.id] || 0) > 0);
-  if (!owned.length) return '';
-  if (!state.roomEdit) return `<div class="room-tools">${roomDexBtn(u)}<button class="btn btn-ghost btn-sm" data-action="room-edit">🪑 배치 바꾸기</button></div>`;
-  // QA 2026-12-12: 손님·친구 고양이·모빌·트로피처럼 저절로 생기는 것은 왜 안 움직이는지 몰랐어요 → 점선 테두리만 옮길 수 있다고 알려요
-  return `<div class="room-tools editing"><span class="small muted">점선 테두리 물건만 끌어서 옮겨요 (손님·모빌·트로피는 제자리)</span>
-    <button class="btn btn-ghost btn-sm" data-action="room-reset"${Object.keys(u.roomPos).length ? '' : ' disabled'}>처음 자리로</button>
-    <button class="btn btn-primary btn-sm" data-action="room-done">다 됐어요</button></div>`;
-}
-Object.assign(featureActions, {
-  'room-edit': () => { state.roomEdit = true; render(); const first = document.querySelector('[data-drag]'); if (first) first.focus(); },
-  'room-done': () => { state.roomEdit = false; saveDB(); render(); toast('냥이 방 배치를 저장했어요 🪑'); },
-  'room-reset': () => { const u = me(); u.roomPos = {}; saveDB(); render(); toast('물건을 처음 자리로 돌려놨어요'); },
-});
-const roomDrag = { el: null, id: null, dx: 0, dy: 0, moved: false };
-function roomPosFromPointer(e) {
-  const room = roomDrag.el.closest('[data-room]').getBoundingClientRect();
-  const w = (roomDrag.el.offsetWidth / room.width) * 100, h = (roomDrag.el.offsetHeight / room.height) * 100;
-  return {
-    x: Math.round(clamp(((e.clientX - room.left - roomDrag.dx) / room.width) * 100, 0, 100 - w) * 10) / 10,
-    y: Math.round(clamp(((e.clientY - room.top - roomDrag.dy) / room.height) * 100, 0, 100 - h) * 10) / 10,
-  };
-}
-function placeItem(el, q) { el.style.left = q.x + '%'; el.style.top = q.y + '%'; el.style.right = 'auto'; el.style.bottom = 'auto'; }
-document.addEventListener('pointerdown', e => {
-  const el = e.target.closest && e.target.closest('.room.editing [data-drag]');
-  if (!el) return;
-  e.preventDefault();
-  const r = el.getBoundingClientRect();
-  Object.assign(roomDrag, { el, id: el.dataset.drag, dx: e.clientX - r.left, dy: e.clientY - r.top, moved: false });
-  el.classList.add('dragging');
-  try { el.setPointerCapture(e.pointerId); } catch (err) { /* 무시 */ }
-});
-document.addEventListener('pointermove', e => {
-  if (!roomDrag.el) return;
-  roomDrag.moved = true;
-  placeItem(roomDrag.el, roomPosFromPointer(e));
-});
-function endRoomDrag(e) {
-  if (!roomDrag.el) return;
-  const u = me();
-  if (u && roomDrag.moved) { u.roomPos[roomDrag.id] = roomPosFromPointer(e); saveDB(); }
-  roomDrag.el.classList.remove('dragging');
-  roomDrag.el = null;
-}
-document.addEventListener('pointerup', endRoomDrag);
-document.addEventListener('pointercancel', endRoomDrag);
-document.addEventListener('keydown', e => {
-  const el = e.target.closest && e.target.closest('.room.editing [data-drag]');
-  const step = { ArrowLeft: [-2, 0], ArrowRight: [2, 0], ArrowUp: [0, -2], ArrowDown: [0, 2] }[e.key];
-  if (!el || !step) return;
-  e.preventDefault();
-  const u = me(), room = el.closest('[data-room]'), roomR = room.getBoundingClientRect(), r = el.getBoundingClientRect();
-  const w = (r.width / roomR.width) * 100, h = (r.height / roomR.height) * 100;
-  const cur = { x: ((r.left - roomR.left) / roomR.width) * 100, y: ((r.top - roomR.top) / roomR.height) * 100 };
-  const q = { x: Math.round(clamp(cur.x + step[0], 0, 100 - w) * 10) / 10, y: Math.round(clamp(cur.y + step[1], 0, 100 - h) * 10) / 10 };
-  placeItem(el, q);
-  u.roomPos[el.dataset.drag] = q;
-  saveDB();
-});
 
 /* ---------------------------------------------------------
    F26. PWA: 홈 화면 설치 · 오프라인 · 앱이 닫혀 있을 때 알림
@@ -1987,7 +1962,7 @@ function cleanImported(v, path = '', depth = 0) {
   return undefined;
 }
 const IMPORT_ARRAYS = ['weightLog', 'workouts', 'skins', 'bgs', 'gachaLog', 'meals', 'diary', 'seasonItems', 'walkLog'];
-const IMPORT_OBJECTS = ['care', 'inventory', 'water', 'attend', 'quests', 'ads', 'seasonPass', 'purchases', 'souvenirs', 'dex', 'roomPos', 'settings', 'league', 'expDay', 'friends', 'stage', 'rivals', 'raids', 'rest', 'guide'];
+const IMPORT_OBJECTS = ['care', 'inventory', 'water', 'attend', 'quests', 'ads', 'seasonPass', 'purchases', 'souvenirs', 'dex', 'roomPos', 'settings', 'league', 'expDay', 'friends', 'stage', 'rivals', 'raids', 'rest', 'guide', 'room'];
 const IMPORT_COUNTERS = ['coins', 'blankets', 'shards', 'shields', 'pity', 'exp', 'lvRewarded', 'spentKRW'];
 /** 값의 종류가 틀린 칸은 지워서 normalizeUser 가 기본값으로 채우게 하고, 숫자·카탈로그 값을 맞춰요 */
 function fixImportedTypes(u) {
@@ -2588,10 +2563,10 @@ function claimCheers(u) {
 const seasonItemOf = sid => SEASON_ITEMS[Number(String(sid).split('-')[1])];
 function giftables(u) {
   return [
-    ...SOUVENIRS.filter(s => u.souvenirs[s.id] > 0).map(s => ({ kind: 'souvenir', id: s.id, name: s.name, emoji: s.emoji, n: u.souvenirs[s.id] })),
-    ...ITEMS.filter(i => (u.inventory[i.id] || 0) > 0).map(i => ({ kind: 'item', id: i.id, name: i.name, emoji: i.emoji, n: u.inventory[i.id] })),
-    ...u.seasonItems.filter(seasonItemOf).map(sid => ({ kind: 'season', id: sid, name: seasonItemOf(sid).name, emoji: seasonItemOf(sid).emoji, n: 1 })),
-  ];
+    ...SOUVENIRS.map(s => ({ kind: 'souvenir', id: s.id, name: s.name, emoji: s.emoji, n: storedCount(u, 'souv:' + s.id) })),
+    ...ITEMS.map(i => ({ kind: 'item', id: i.id, name: i.name, emoji: i.emoji, n: storedCount(u, 'item:' + i.id) })),
+    ...u.seasonItems.filter(seasonItemOf).map(sid => ({ kind: 'season', id: sid, name: seasonItemOf(sid).name, emoji: seasonItemOf(sid).emoji, n: storedCount(u, 'mobile:' + sid) })),
+  ].filter(g => g.n > 0); // 71번: 보관함에 있는 것만 (방에 놓인 건 먼저 보관함에 넣어요)
 }
 function giftInfo(kind, id) {
   if (kind === 'souvenir') { const s = SOUVENIRS.find(x => x.id === id); return s && { name: s.name, emoji: s.emoji }; }
@@ -2606,7 +2581,7 @@ function sendGift(u, id, kind, gid) {
   if (F.sent.gift.includes(id)) return '이 친구에게는 오늘 이미 선물했어요.';
   if (F.sent.gift.length >= FRIEND.giftPerDay) return `선물은 하루 ${FRIEND.giftPerDay}번까지 보낼 수 있어요.`;
   if (kind === 'souvenir') { if (--u.souvenirs[gid] <= 0) delete u.souvenirs[gid]; }
-  else if (kind === 'item') { if (--u.inventory[gid] <= 0) { delete u.inventory[gid]; delete u.roomPos[gid]; } }
+  else if (kind === 'item') { if (--u.inventory[gid] <= 0) delete u.inventory[gid]; }
   else u.seasonItems = u.seasonItems.filter(x => x !== gid);
   F.sent.gift.push(id);
   F.giftLog.unshift({ t: now(), dir: 'out', who: id, kind, id: gid });
@@ -3042,17 +3017,17 @@ Object.assign(featureActions, {
   'friend-gift': el => {
     const u = me(), b = botById(el.dataset.id), list = giftables(u);
     openModal(`<div class="modal-art">🎁</div><h3>${b.nick}님에게 선물하기</h3>
-      <p class="small muted">산책 기념품, 가구, 치장템을 보낼 수 있어요. 재화와 스킨은 보낼 수 없어요.</p>
+      <p class="small muted">보관함에 있는 산책 기념품, 가구, 치장템을 보낼 수 있어요. 방에 놓인 물건은 홈 '꾸미기'에서 먼저 보관함에 넣어 주세요. 재화와 스킨은 보낼 수 없어요.</p>
       ${list.length ? `<ul class="list fr-gifts">${list.map(g => `<li><span class="li-icon" aria-hidden="true">${g.emoji}</span>
         <span class="li-main"><span class="li-title">${g.name}</span><span class="li-sub">${{ souvenir: '산책 기념품', item: '가구', season: '시즌 치장템' }[g.kind]} · ${g.n}개</span></span>
         <button class="btn btn-secondary btn-sm" data-action="friend-gift-send" data-id="${b.id}" data-kind="${g.kind}" data-gid="${g.id}">보내기</button></li>`).join('')}</ul>`
-        : '<p class="empty">보낼 수 있는 물건이 없어요. 산책을 다녀오거나 상점에서 가구를 사 보세요.</p>'}
+        : '<p class="empty">보관함에 보낼 수 있는 물건이 없어요. 방에 놓인 물건은 홈 \'꾸미기\'에서 보관함에 넣으면 보낼 수 있어요.</p>'}
       <div class="modal-actions"><button class="btn btn-ghost" data-action="close-modal">닫기</button></div>`);
   },
   'friend-gift-send': el => {
     const u = me(), b = botById(el.dataset.id), { kind, gid } = el.dataset, it = giftInfo(kind, gid);
     if (!it) return;
-    confirmModal({ art: it.emoji, title: `${it.name}을(를) 보낼까요?`, text: `${b.nick}님에게 보내면 내 ${kind === 'item' ? '방에서' : '보관함에서'} 하나 없어져요.`, ok: '보내기',
+    confirmModal({ art: it.emoji, title: `${it.name}을(를) 보낼까요?`, text: `${b.nick}님에게 보내면 내 보관함에서 하나 없어져요.`, ok: '보내기',
       onOk: () => friendDone(sendGift(u, b.id, kind, gid), `${b.nick}님에게 ${it.name}을(를) 보냈어요 🎁`) });
   },
   'friend-gift-claim': el => {

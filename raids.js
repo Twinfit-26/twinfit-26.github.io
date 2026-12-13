@@ -426,7 +426,7 @@ function viewRaid(u) {
   return `${subHead('협동 레이드', '여럿이 운동량을 합쳐 꿈나라의 재난을 막아요', 'together')}
   <section class="card raid-title">
     <div class="rt-row"><span class="rt-badge">${title ? '🛡️' : '🌱'}</span><div><b>${title ? title.name : '아직 칭호가 없어요'}</b><span class="small muted">잡은 보스 ${R.kills}마리${next ? ` · 다음 칭호 '${next.name}'까지 ${next.n - R.kills}마리` : ''}${R.mvps ? ` · 👑 MVP ${R.mvps}번` : ''}</span></div></div>
-    ${props.length ? `<div class="rt-props">${props.map(([id, p]) => { const b = RAID_BOSSES.find(x => x.id === id); return b ? `<span class="rt-prop${p.hard ? ' hard' : ''}" title="${b.prop}${p.hard ? ' (어려움)' : ''}">${b.propEmoji}<small>×${p.n}</small></span>` : ''; }).join('')}</div><p class="small muted">보스 방 소품은 냥이 방에 놓여요.</p>` : ''}
+    ${props.length ? `<div class="rt-props">${props.map(([id, p]) => { const b = RAID_BOSSES.find(x => x.id === id); return b ? `<span class="rt-prop${p.hard ? ' hard' : ''}" title="${b.prop}${p.hard ? ' (어려움)' : ''}">${b.propEmoji}<small>×${p.n}</small></span>` : ''; }).join('')}</div><p class="small muted">보스 방 소품은 보관함에 들어가요. 홈 '꾸미기'에서 냥이 방에 놓아요.</p>` : ''}
   </section>
   ${segTabs('raidTab', [['party', `🤝 친구 파티`], ['group', `🏰 그룹`], ['log', '지난 레이드']], tab)}
   ${tab === 'group' ? raidGroupHTML(u) : tab === 'log' ? raidLogHTML(u) : raidPartyHTML(u)}
@@ -564,11 +564,7 @@ function showRaidResult() {
     ${title ? `<p class="small">칭호: 🛡️ ${title.name}</p>` : ''}
     <div class="modal-actions"><button class="btn btn-primary" data-action="close-modal">확인</button></div>`);
 }
-/** 냥이 방에 놓는 보스 소품 */
-function raidPropsHTML(u) {
-  const ps = Object.entries(u.raids.props).map(([id, p]) => ({ b: RAID_BOSSES.find(x => x.id === id), p })).filter(x => x.b);
-  return ps.length ? `<div class="room-raid" aria-label="레이드 소품: ${ps.map(x => x.b.prop).join(', ')}">${ps.map(x => `<span class="${x.p.hard ? 'hard' : ''}" title="${x.b.prop}">${x.b.propEmoji}</span>`).join('')}</div>` : '';
-}
+/* 보스 방 소품은 71번부터 보관함 치장이에요 (decor.js decorDefs 'raid:보스id') */
 
 /* ---------------------------------------------------------
    R9. 체험 계정: 봇 친구 파티(지난주부터) + 봇 그룹 '달빛 산책단'(2주 전부터), 지난주 결과 1개

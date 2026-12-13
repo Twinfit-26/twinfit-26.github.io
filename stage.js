@@ -159,15 +159,7 @@ function towerReward(u, st) {
   return r;
 }
 const towerCosmetic = id => TOWER.cosmetics.find(c => c.id === id);
-/** 냥이 방에 놓는 가장 최근 시즌 트로피 */
-function towerTrophyHTML(u) {
-  const s = u.stage;
-  if (!s) return '';
-  const hit = [{ season: s.tower.season, items: s.tower.items }, ...s.towerLog].find(x => x.items.includes('trophy'));
-  if (!hit) return '';
-  const c = towerCosmetic('trophy');
-  return `<div class="room-trophy" title="${esc(`${c.name} (${seasonLabelOf(hit.season)})`)}">${c.emoji}</div>`;
-}
+/* 탑 배지·트로피는 71번부터 보관함 치장이에요 (decor.js decorDefs 'tower:id', 받은 시즌 수만큼) */
 
 /** 깼을 때 받을 보상 (아직 주지 않아요). 모험은 첫 클리어·다시 깨기, 탑은 시즌마다 처음 오른 층만, 오늘의 스테이지는 하루 1번 */
 function clearReward(u, st) {

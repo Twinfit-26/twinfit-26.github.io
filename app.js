@@ -130,7 +130,7 @@ function newUser(id, pwHash, start, target) {
   return u;
 }
 
-const DEMO_VERSION = 10; // 체험 계정 내용이 바뀌면 올려요. 예전 체험 계정은 새로 만들어요 (로그인된 채여도 시작할 때 바꿔요).
+const DEMO_VERSION = 11; // 체험 계정 내용이 바뀌면 올려요. 예전 체험 계정은 새로 만들어요 (로그인된 채여도 시작할 때 바꿔요).
 function makeDemoUser() {
   const day = 86400000, t = now();
   const weights = [80, 79.2, 78.6, 77.5, 76.9, 75.8, 74.9, 73.6, 72.5, 71.2];
@@ -583,6 +583,7 @@ function patchNode(a, b) {
   }
   const tag = a.tagName;
   if (tag === 'TEXTAREA') { if (a.value !== b.value) a.value = b.value; return; }
+  if (a.hasAttribute('data-cat3d')) return; // 3D 칸: 안의 캔버스는 cat3d가 붙인 거라 그대로 둬요
   patchChildren(a, b);
   if (tag === 'INPUT') {
     if (a.type !== 'file' && a.value !== b.value) a.value = b.value;
@@ -621,7 +622,97 @@ function afterRender(u) {
   }
   if (state.view === 'record') drawChart(u);
   if (state.view === 'home') { noteGuest(u); careAfterHome(u); } // 59·52번: 단계 변화·배고픔 경고, 61번: 날씨 새로 받기
+  sync3d(u);
 }
+
+/* ---------------------------------------------------------
+   3D 최소판 (2026-12-13): 홈 냥이 방을 실시간 3D로 (cat3d.js · catlife.js, docs/3D_기획.md 10절)
+   - 홈을 지금처럼 2D로 먼저 그리고, 3D가 준비되면(ready) 바꿔요. 안 되면 언제든 2D 그대로예요.
+   - 2D로 두는 경우: 설정에서 끔(db.view3d === false) · 움직임 줄이기(자동일 때) · 느렸던 기기(db.view3dSlow)
+     · WebGL2 없음 · 이번 실행에서 실패·끊김(state.no3d) · 3D가 없는 스킨
+   --------------------------------------------------------- */
+let webgl2Cache = null;
+function webgl2Ok() {
+  if (webgl2Cache === null) {
+    try {
+      const gl = document.createElement('canvas').getContext('webgl2');
+      webgl2Cache = !!gl;
+      if (gl) { const x = gl.getExtension('WEBGL_lose_context'); if (x) x.loseContext(); }
+    } catch (e) { webgl2Cache = false; }
+  }
+  return webgl2Cache;
+}
+const reducedMotion = () => !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+/* 이 기기에서 3D를 쓸지 (u가 있으면 스킨도 봐요) */
+function view3dOn(u) {
+  if (state.no3d || db.view3d === false) return false;
+  if (db.view3d !== true && (reducedMotion() || db.view3dSlow)) return false;
+  if (!webgl2Ok()) return false;
+  if (u && equippedSkin(u).id !== 'basic') return false;
+  return true;
+}
+const cat3dReady = () => !!(window.cat3d && window.cat3d.state === 'ready');
+let cat3dLoad = null;
+function loadCat3d() {
+  if (!cat3dLoad) {
+    // 배포 때 index.html의 app.js?v=<커밋>을 같이 붙여요(예전 cat3d.js를 받지 않게)
+    const me3 = document.querySelector('script[src*="app.js"]');
+    const v = me3 && (me3.getAttribute('src').match(/[?&]v=([^&]+)/) || [])[1];
+    cat3dLoad = import(`./cat3d.js${v ? '?v=' + v : ''}`).then(m => {
+      const c = m.default;
+      c.on('ready', () => render());
+      c.on('catmove', r => {
+        state.cat3dRect = r;
+        const b = document.querySelector('.room.is3d .cat-slot');
+        if (b) Object.assign(b.style, { left: r.x + '%', top: r.y + '%', width: r.w + '%', height: r.h + '%' });
+      });
+      c.on('itemrects', rects => placeHandles(rects)); // 꾸미는 중: 3D 물건 위 투명 손잡이 (decor.js)
+      c.on('fallback', ({ reason }) => stop3d(reason));
+      return c;
+    });
+  }
+  return cat3dLoad;
+}
+/* 3D를 그만두고 2D로 (이번 실행 동안). 느려서면 다음부터도 2D */
+function stop3d(reason) {
+  state.no3d = true;
+  if (reason === 'slow') { db.view3dSlow = true; saveDB(); toast('기기가 버거워해서 냥이 방을 가벼운 그림으로 보여 줘요. 설정에서 다시 켤 수 있어요'); }
+  if (window.cat3d) window.cat3d.dispose();
+  render();
+}
+/* 그린 뒤: 3D 칸이 있으면 붙이고(같은 칸이면 바뀐 것만), 없으면 떼요. 돌봄 버튼·반응도 3D로 전해요 */
+function sync3d(u) {
+  const el = document.querySelector('[data-cat3d]');
+  if (!el || !view3dOn(u)) { if (window.cat3d) window.cat3d.unmount(); return; }
+  loadCat3d().then(c => {
+    if (!el.isConnected || state.no3d) return;
+    const first = c.state !== 'ready';
+    const p = c.mount(el, room3dSpec(u)).catch(e => { console.info('3D를 쓰지 않아요:', e && e.message); stop3d('load-failed'); });
+    if (first) setTimeout(() => { if (c.state === 'loading' && !state.no3d) stop3d('timeout'); }, 8000); // 8초 안에 못 뜨면 이번엔 2D
+    p.then(() => {
+      if (c.state !== 'ready') return;
+      c.setAuto(!state.careOpen);           // 돌봄 버튼이 열리면 가운데로 와서 사용자를 봐요
+      const fx = state.careFx;
+      if (fx && fx.until > Date.now() && state.cat3dFx !== fx) { state.cat3dFx = fx; c.react(fx.kind); }
+    });
+  }).catch(e => { console.info('3D를 불러오지 못했어요:', e && e.message); stop3d('load-failed'); });
+}
+/* 설정 › 화면 › '3D 고양이' 스위치 (기기마다 저장: db.view3d) */
+function view3dRow() {
+  const u = me(), sup = webgl2Ok(), on = sup && view3dOn(null);
+  const why = !sup ? '이 기기는 3D를 지원하지 않아요.'
+    : db.view3d !== true && db.view3dSlow ? '기기가 버거워해서 지금은 가벼운 그림으로 보여 주고 있어요.'
+    : db.view3d == null && reducedMotion() ? '기기의 \'움직임 줄이기\'가 켜져 있어서 꺼 뒀어요.'
+    : on && u && equippedSkin(u).id !== 'basic' ? '지금 입은 스킨은 아직 3D가 없어서 그림으로 보여 줘요.' : '';
+  return `<label class="switch-row" style="margin-top:14px"><span><b>3D 고양이</b><span class="small muted">고양이와 방을 입체로 보여 줘요. 헬냥이가 방을 돌아다니며 밥 먹고·자고·놀아요. 끄면 가벼운 그림으로 바뀌어요. 이 기기에만 적용돼요.</span>${why ? `<span class="small wx-status">${why}</span>` : ''}</span><input type="checkbox" class="switch" data-change="view3d"${on ? ' checked' : ''}${sup ? '' : ' disabled'}></label>`;
+}
+featureChanges.view3d = el => {
+  db.view3d = el.checked;
+  if (el.checked) { db.view3dSlow = false; state.no3d = false; }
+  else if (window.cat3d) window.cat3d.dispose();
+  saveDB(); render();
+  toast(el.checked ? '🐾 냥이 방을 3D로 보여 줘요' : '냥이 방을 가벼운 그림으로 보여 줘요');
+};
 
 function updateLive() {
   const u = me();
@@ -741,7 +832,6 @@ function viewHome(u) {
   const st = STAGES[p.stage];
   const pop = state.lastStage !== null && state.lastStage !== p.stage;
   state.lastStage = p.stage;
-  const owned = ITEMS.filter(it => it.slot && (u.inventory[it.id] || 0) > 0);
   const mood = moodOf(u);
   const ws = walkState(u);
   careBeforeHome(u); // 59·60·52번: 포만감·친밀도를 지금까지 계산하고, 단계 변화·첫 인사를 정해요
@@ -758,7 +848,7 @@ function viewHome(u) {
   <section class="card room-card home-room">
     <div class="bubble">${bubble}</div>
     ${roomHTML(u, p, pop)}
-    ${owned.length ? roomEditBar(u) : `${roomDexBtn(u) ? `<div class="room-tools">${roomDexBtn(u)}</div>` : ''}<p class="room-empty">상점에서 물건을 사면 냥이 방에 놓이고, 손님이 놀러 와요</p>`}
+    ${roomEditBar(u) /* 71번 꾸미기 도구·보관함 시트 (decor.js) */}
   </section>
   <div class="action-row home-actions">
     <button class="btn btn-primary btn-lg" data-nav="exercise">${u.active || u.stageRun ? '▶ 운동 이어서' : '🏃 운동 시작'}</button>
@@ -1375,7 +1465,7 @@ const actions = {
         render();
         bumpCoin();
         confetti(24);
-        toast(`${eulReul(it.name)} 샀어요! 냥이 방에 놓아 뒀어요 🐾`);
+        toast(`${eulReul(it.name)} 샀어요! 보관함에 넣어 뒀어요 📦 홈 '꾸미기'에서 방에 놓아요`);
       },
     });
   },

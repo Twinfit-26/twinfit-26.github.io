@@ -40,7 +40,8 @@ function viewLocked(u, view) { const id = VIEW_LOCK[view]; return id && !isOpen(
 
 /* ---------------------------------------------------------
    G2. 안내 내용 (헬냥이 대사는 [임시])
-   guide: { id, tab: 안내서 묶음(GUIDE_GROUPS: basic·home·exercise·together·dream), name, emoji, view, unlock?, must?, when?, steps }
+   guide: { id, tab: 안내서 묶음(GUIDE_GROUPS: basic·home·exercise·together·dream), name, emoji, view, unlock?, must?, when?, onAction?, steps }
+     onAction: 사용자가 직접 연 화면(예: 꾸미기)에서 뜨는 안내라 '접속마다 하나만' 규칙과 상관없이 떠요
    step: { sel: 짚을 곳(문자열 또는 후보 배열, 없으면 가운데), say: 헬냥이 말,
            do: true 면 짚은 곳을 직접 눌러야 넘어가요, view: 그 단계가 있는 화면(말하기 단계는 그 화면으로 데려가요),
            skipIf(u): 참이면 건너뛰어요, enter(): 시작할 때 화면 상태를 맞춰요 }
@@ -59,7 +60,7 @@ const GUIDES = [
     { view: 'record', sel: '.date-bar', say: '‹ › 를 누르면 지난날 기록도 볼 수 있다냥. 지난날은 보기만 되고, 기록은 오늘 것만 남길 수 있다냥!' },
     { sel: '#tabbar [data-nav="dream"]', do: true, enter: () => { state.dreamTab = 'gacha'; }, say: '이제 제일 재밌는 꿈이다냥! \'꿈\' 탭을 눌러 보라냥.' },
     { view: 'dream', sel: '[data-action="guide-free-pull"]', do: true, enter: () => { state.dreamTab = 'gacha'; }, skipIf: u => !!u.guide.freePull, say: '운동하고 잠들면 나는 꿈속에서 다른 모습이 된다냥. 처음 한 번은 공짜로 꿈을 꿔 주겠다냥! 눌러 보라냥.' },
-    { view: 'dream', sel: '.seg', say: '꿈에서 얻은 스킨과 배경은 \'꾸미기\'에서 입힐 수 있다냥. \'상점\' 칸에선 코인으로 내 방 물건을 산다냥. 태엽 장난감 쥐처럼 혼자 움직이는 물건은 방에서 종종 돌아다닌다냥. 코인이나 구름담요가 모이면 꿈을 더 꿀 수 있다냥.' },
+    { view: 'dream', sel: '.seg', say: '꿈에서 얻은 스킨과 배경은 \'꾸미기\'에서 입힐 수 있다냥. \'상점\' 칸에선 코인으로 내 방 물건을 산다냥. 새로 얻은 방 물건은 상점·보상·선물 모두 바로 방에 안 놓이고 <b>보관함</b>에 들어간다냥! 홈의 \'꾸미기\'에서 꺼내 놓아 달라냥. 코인이나 구름담요가 모이면 꿈을 더 꿀 수 있다냥.' },
     { sel: '#tabbar [data-nav="home"]', do: true, say: '이제 집에 가자냥. \'홈\' 탭을 눌러 보라냥!' },
     { view: 'home', sel: '[data-action="log-weight"]', say: '체중은 운동해도 저절로 바뀌지 않는다냥. 가끔 재서 여기 기록해 주면 나도 함께 변한다냥! 체중 그래프는 기록 탭 맨 위에 있다냥.' },
     { view: 'home', say: '기본은 여기까지다냥! 레벨이 오를 때마다 새 기능을 하나씩 알려 주겠다냥. 다시 보고 싶으면 내 얼굴을 눌러서 › 헬냥이 안내서에서 골라 보라냥.' },
@@ -71,10 +72,27 @@ const GUIDES = [
     { view: 'home', sel: ['.care-ring', '.room-card'], skipIf: () => !document.querySelector('.care-ring'), say: '밥은 네가 식단을 기록하면 나도 같이 먹는다냥. 아침 8시·점심 12시·저녁 6시가 지나면 배가 고파진다냥. 사료·간식은 상점에서 코인으로 사서 줄 수 있고, 쓰다듬거나 장난감으로 놀아 주면 친밀도가 오른다냥!' },
     { view: 'home', sel: '.care-hearts', say: '배고픈 채로 두면 친밀도가 줄고, 단계도 내려간다냥… 하트가 깨져서 깜빡이면 밥을 챙겨 달라냥! 하트를 누르면 단계마다 내가 뭘 하는지 볼 수 있다냥.' },
   ] },
+  // 3D 최소판 (2026-12-13): 홈 냥이 방이 3D로 보일 때만 저절로 떠요 (3D가 꺼진 기기·2D 대체 화면에서는 안 떠요)
+  { id: 'room3d', tab: 'home', name: '움직이는 헬냥이', emoji: '🧸', view: 'home', when: () => cat3dReady(), steps: [
+    { view: 'home', sel: '.room-card', say: '이제 나도 이 방에서 진짜로 산다냥! 배고프면 밥그릇에 가고, 졸리면 방석에서 자고, 심심하면 털실 공을 굴린다냥.' },
+    { view: 'home', sel: '.room-card', say: '네가 식단을 기록하면 내 밥그릇에도 밥이 찬다냥. 밤이나 휴식일엔 쿨쿨 자고 있을 수도 있다냥.' },
+    { view: 'home', sel: '.cat-btn', say: '어디 있든 나를 누르면 달려와서 돌봄 버튼이 나온다냥. 쓰다듬거나 사료를 주면 바로 반응한다냥!' },
+    // 71번 3D 방 치장 (2026-12-13): 보상 소품·모빌·기념품도 3D 물건, 꾸미기도 3D 방 그대로
+    { view: 'home', sel: '.room-card', say: '보상 소품·모빌·산책 기념품도 이 방에 진짜 물건으로 놓인다냥. \'꾸미기\'를 누르면 이 방 그대로 끌어서 바닥·선반·창턱·벽으로 옮길 수 있다냥!' },
+    { view: 'home', say: '휴대폰이 힘들어하면 설정 › 화면 › \'3D 고양이\'를 끄면 가벼운 그림으로 바뀐다냥.' },
+  ] },
+  // 71번 치장 보관함·방 배치 저장 (2026-12-13): 홈에서 '꾸미기'를 처음 열면(보관함 시트가 보이면) 저절로 떠요
+  { id: 'decor', tab: 'home', name: '보관함·꾸미기', emoji: '📦', view: 'home', onAction: true, when: () => !!state.roomEdit && !!document.querySelector('.deco-sheet'), steps: [
+    { view: 'home', sel: '.deco-sheet', enter: () => { state.roomEdit = true; state.careOpen = false; }, say: '여기가 보관함이다냥! 상점에서 산 물건, 레이드·탑·안내서 보상 소품, 시즌 모빌, 산책 기념품은 새로 얻으면 전부 여기로 들어온다냥. 처음 들어온 물건엔 NEW가 붙는다냥.' },
+    { view: 'home', sel: ['.ds-strip', '.deco-sheet'], say: '물건을 누르면 방에 놓이고, 위로 끌어서 원하는 자리에 놓을 수도 있다냥. 같은 물건이 여러 개면 하나하나 따로 놓을 수 있다냥!' },
+    { view: 'home', sel: ['.room.editing', '.room-card'], say: '방에 놓인 물건은 끌어서 옮기고, ✕를 누르거나 아래 보관함으로 끌면 다시 들어간다냥. 손님과 놀아주기 장난감은 방에 놓인 물건만 본다냥!' },
+    { view: 'home', sel: ['.ds-cap', '.deco-sheet'], say: '방에는 놓을 수 있는 칸 수가 정해져 있다냥. 5레벨마다 한 칸씩 늘고, 코인으로도 늘릴 수 있다냥.' },
+    { view: 'home', sel: ['.ds-presets', '.deco-sheet'], say: '마음에 드는 방 모습은 배치 저장 칸에 통째로 저장해 두고 한 번에 불러올 수 있다냥. 칸은 코인으로 열거나 월정액 중에 두 칸 더 생긴다냥. 다 꾸몄으면 \'다 됐어요\'를 눌러 달라냥!' },
+  ] },
   // 상점은 UI 개선 3단계부터 꿈 탭의 '상점' 칸이에요: when 이 참일 때(상점 칸을 볼 때)만 저절로 떠요
   { id: 'shop', tab: 'dream', name: '상점과 재화', emoji: '🛍️', view: 'dream', when: () => state.dreamTab === 'shop', steps: [
     { view: 'dream', sel: '.wallet', enter: () => { state.dreamTab = 'shop'; state.shopTab = 'coin'; }, say: '재화는 세 가지다냥. 코인은 운동으로, 구름담요는 퀘스트·광고·결제로, 꿈조각은 뽑기에서 겹친 꿈으로 모인다냥. 헷갈리면 위쪽 재화를 하나씩 눌러 보라냥, 어디서 얻고 어디에 쓰는지 알려 주고 상점으로 바로 데려다준다냥!' },
-    { view: 'dream', sel: '.shop-seg', say: '냥냥 스토어에선 코인으로 내 방에 둘 물건을 산다냥. 물건을 놓으면 손님이 놀러 오기도 한다냥!' },
+    { view: 'dream', sel: '.shop-seg', say: '냥냥 스토어에선 코인으로 내 방에 둘 물건을 산다냥. 산 물건은 늘 보관함에 들어가니까 홈 \'꾸미기\'에서 방에 꺼내 놓아 달라냥. 방에 놓인 물건을 보고 손님이 놀러 오기도 한다냥!' },
     { view: 'dream', sel: '[data-action="set-tab"][data-key="shopTab"][data-tab="pass"]', do: true, say: '\'패스\' 칸을 눌러 보라냥!' },
     { view: 'dream', say: '월정액은 한 달 동안 매일 구름담요를 주고, 시즌 패스는 운동 코인 1.2배와 시즌 한정 치장을 준다냥. 지금은 프로토타입이라 결제는 흉내만 낸다냥.' },
   ] },
@@ -432,7 +450,7 @@ function guideAuto(u) {
   if (!u.tourDone) { if (state.view === 'home') setTimeout(() => { if (tour.i < 0 && !modalOpen()) guideStart('first'); }, 400); return; } // 첫 안내는 꼭 끝까지
   // 저절로 뜨는 기능 안내는 접속마다 하나만 (멈춘 안내는 그 하나로 쳐서 이어서 보여줘요)
   const g = GUIDES.find(x => !x.must && x.view === state.view && (!x.when || x.when()) && guideOpen(u, x) && !guideSeen(u, x.id)
-    && (!state.guideShown || state.guideShown === x.id));
+    && (!state.guideShown || state.guideShown === x.id || x.onAction));
   if (g) setTimeout(() => {
     if (tour.i >= 0 || modalOpen() || state.view !== g.view || (g.when && !g.when())) return;
     state.guideShown = g.id;

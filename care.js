@@ -240,7 +240,7 @@ function careRingHTML(u) {
     ${b('cr-play', 'data-action="care-play"', toy ? ITEMS.find(i => i.id === toy).emoji : '🧸', '놀아주기', toy ? '' : '장난감 필요')}
   </div>`;
 }
-const careToy = u => CARE.toys.find(id => (u.inventory[id] || 0) > 0) || null;
+const careToy = u => CARE.toys.find(id => placedHas(u, id)) || null; // 71번: 방에 놓인 장난감만
 
 /* 냥냥 스토어에 사료·간식 칸 (app.js coinStoreHTML 에서 불러요) */
 function careStoreHTML(u) {
@@ -343,8 +343,11 @@ Object.assign(featureActions, {
     if (!u) return;
     if (!toy) {
       openModal(`<div class="modal-art">🧸</div><h3>장난감이 필요해요</h3>
-        <p>놀아 주려면 방에 장난감(장난감 쥐·털실 공)이 있어야 해요. 냥냥 스토어에서 살 수 있어요.</p>
-        <div class="modal-actions two"><button class="btn btn-ghost" data-action="close-modal">닫기</button><button class="btn btn-primary" data-action="care-shop">상점 가기</button></div>`);
+        ${CARE.toys.some(id => (u.inventory[id] || 0) > 0)
+          ? `<p>놀아 주려면 장난감(장난감 쥐·털실 공)이 방에 놓여 있어야 해요. 보관함에 있으니 '꾸미기'에서 꺼내 놓아 주세요.</p>
+        <div class="modal-actions two"><button class="btn btn-ghost" data-action="close-modal">닫기</button><button class="btn btn-primary" data-action="deco-open">꾸미기 열기</button></div>`
+          : `<p>놀아 주려면 방에 장난감(장난감 쥐·털실 공)이 있어야 해요. 냥냥 스토어에서 사서 '꾸미기'로 방에 놓아요.</p>
+        <div class="modal-actions two"><button class="btn btn-ghost" data-action="close-modal">닫기</button><button class="btn btn-primary" data-action="care-shop">상점 가기</button></div>`}`);
       return;
     }
     syncCare(u);
