@@ -172,11 +172,20 @@ function clearReward(u, st) {
   if (st.kind === 'daily') return st.day === dayKey() && !syncStageDay(u).done.includes(st.world) ? { ...STAGE_REWARD.daily } : {};
   return {};
 }
-/** 깬 것으로 적고 보상을 줘요 */
-function clearStage(u, st, faints = 0) {
-  const r = clearReward(u, st);
-  const cut = faintCut(r, faints);
-  if (cut) { r.coins -= cut; r.faintCut = cut; }
+/** 깬 것으로 적고 보상을 줘요.
+ *  srv: 서버 계정(④-2)이면 서버가 계산한 클리어 보상 { coins, blankets, pass, faint_cut } (workout_submit 결과의 clear)
+ *       또는 아직 서버에 못 올렸을 때 { wait: true }. 이때는 이 기기에서 보상을 주지 않고 깬 것만 적어요(곧 서버 값으로 맞춰요) */
+function clearStage(u, st, faints = 0, srv = null) {
+  let r = clearReward(u, st);
+  if (srv) {
+    const s = srv.wait ? {} : srv;
+    r = { ...(s.coins > 0 ? { coins: s.coins } : {}), ...(s.blankets > 0 ? { blankets: s.blankets } : {}),
+      ...(s.pass > 0 ? { pass: s.pass } : {}), ...(s.faint_cut > 0 ? { faintCut: s.faint_cut } : {}),
+      ...(r.item ? { item: r.item } : {}), ...(srv.wait ? { srvWait: true } : {}) };
+  } else {
+    const cut = faintCut(r, faints);
+    if (cut) { r.coins -= cut; r.faintCut = cut; }
+  }
   if (st.kind === 'adv') { const c = u.stage.cleared[st.id] || { t: now(), n: 0 }; c.n++; u.stage.cleared[st.id] = c; }
   if (st.kind === 'tower') {
     const T = syncTowerSeason(u), before = Math.max(T.in, T.out);
@@ -189,7 +198,7 @@ function clearStage(u, st, faints = 0) {
     }
   }
   if (st.kind === 'daily' && st.day === dayKey()) { const d = syncStageDay(u); if (!d.done.includes(st.world)) d.done.push(st.world); }
-  grant(u, r);
+  if (!srv) grant(u, r);
   return r;
 }
 
@@ -873,23 +882,33 @@ function launchRun(u, st) {
   wake.tried = 0; wakeOn();
   go('stagerun');
 }
-function finishRun(u, cleared) {
+async function finishRun(u, cleared) {
   const r = u.stageRun;
   if (!r) return;
   stopSet(); stopGuard(); geoStop(); wakeOff();
   if (r.world === 'out') syncOutdoorKills(u, r);
   const st = stageDef(r.id), pay = r.pay || 'full', w = applyPay(runWorkout(u, r), pay), t = now();
   const newDex = r.newDex.slice();
+  const srvAcct = typeof srvRewardsOn === 'function' && srvRewardsOn(u);
+  const srv = w.sec > 0 && srvAcct; // ③ 서버 계정: 운동 코인·경험치는 서버가 계산 (rewards.js), ④-2 클리어 보상도 같이
+  if (srv) { w.coins = 0; w.exp = 0; }
   if (r.ghost && pay !== 'none' && w.sec > 0 && typeof useGhost === 'function') useGhost(u); // 오늘 고스트 대결 1번
   u.stageRun = null;
   state.stageKey = null;
-  if (w.sec > 0) u.workouts.push({ t, type: r.world === 'in' ? 'stage-in' : 'stage-out', sec: w.sec, kcal: round1(w.kcal), coins: w.coins, exp: w.exp, stage: r.id, cleared: !!cleared, ...(pay === 'none' ? { free: true } : {}) });
+  const rec = w.sec > 0 ? { t, type: r.world === 'in' ? 'stage-in' : 'stage-out', sec: w.sec, kcal: round1(w.kcal), coins: w.coins, exp: w.exp, stage: r.id, cleared: !!cleared, ...(pay === 'none' ? { free: true } : {}) } : null;
+  if (rec) u.workouts.push(rec);
   if (w.sec > 0 && typeof raidAssign === 'function') raidAssign(u, u.workouts[u.workouts.length - 1]); // 24번: 기본 보스
   if (typeof rivalLog === 'function') rivalLog(u, 'longest', Math.floor(w.sec / 60), t); // 48번: 앱이 센 운동 시간
   const rv = typeof rivalFinish === 'function' ? rivalFinish(u, r, st, cleared) : null;  // 49번: 별·고스트
-  u.coins += w.coins;
-  const reward = cleared && st ? clearStage(u, st, r.faints || 0) : null;
-  gainExp(u, w.exp);
+  let res = null;
+  if (srv) {
+    res = await srvWorkout(u, rec, { type: rec.type, started_at: new Date(r.startedAt).toISOString(), sec: w.sec, kcal: rec.kcal,
+      counted_by: 'stage', stage_id: r.id, cleared: !!cleared, out_kind: r.world === 'out' ? r.kind : null, pay, faints: r.faints || 0 });
+    w.coins = res.coins; w.exp = res.exp;
+  } else u.coins += w.coins;
+  // 클리어 보상(코인·구름담요·탑 층·패스 코인): 서버 계정은 서버가 운동과 함께 계산해요(④-2). 체험 계정은 이 기기에서
+  const reward = cleared && st ? clearStage(u, st, r.faints || 0, srvAcct ? ((res && res.clear) || { wait: true }) : null) : null;
+  if (!srv) gainExp(u, w.exp);
   saveDB();
   render();
   bumpCoin();
@@ -908,10 +927,12 @@ function finishRun(u, cleared) {
     <div class="result-grid">
       <div class="stat"><span>운동 시간</span><b class="num">${fmtClock(w.sec)}</b></div>
       <div class="stat"><span>소모 칼로리</span><b class="num">${w.kcal.toFixed(1)}</b></div>
-      <div class="stat hl"><span>운동 코인</span><b class="num">+${fmtInt(w.coins)}</b></div>
-      <div class="stat xp"><span>경험치</span><b class="num">+${fmtInt(w.exp)}</b></div>
+      ${res ? srvRewardCells(res, w.coins, w.exp) : `<div class="stat hl"><span>운동 코인</span><b class="num">+${fmtInt(w.coins)}</b></div>
+      <div class="stat xp"><span>경험치</span><b class="num">+${fmtInt(w.exp)}</b></div>`}
     </div>
+    ${res ? srvResultNote(res, w.sec) : ''}
     ${reward && rewardText(reward) ? `<ul class="got-list"><li>클리어 보상: ${rewardText(reward)}${reward.pass ? ` (시즌 패스 ${fmtInt(reward.pass)} 포함)` : ''}${reward.faintCut ? ` · 기절 ${r.faints}번으로 코인 −${fmtInt(reward.faintCut)}` : ''}</li></ul>` : ''}
+    ${reward && reward.srvWait ? '<p class="small muted srv-note">클리어 보상은 이 운동이 서버에 올라가면 받아요.</p>' : ''}
     ${reward && reward.item ? `<ul class="got-list dex-new"><li>${reward.item.emoji} 시즌 한정 ${reward.item.name}을(를) 받았어요!</li></ul>` : ''}
     ${typeof rivalResultHTML === 'function' ? rivalResultHTML(rv, r) : ''}
     ${w.sec > 0 && typeof raidPickHTML === 'function' ? raidPickHTML(u, t) : ''}

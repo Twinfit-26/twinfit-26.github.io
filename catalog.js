@@ -63,7 +63,8 @@ const CHARACTERS = [
 /* ---------------------------------------------------------
    스킨 (10번 털색·품종, 18번 다른 동물 꿈 스킨)
    세계관 [확정]: 운동 후 잠든 헬냥이가 꿈속에서 다른 동물로 변해요.
-   pal: 그림 색, ears: 귀 모양(cat/fox/dog/rabbit/round), tail: 꼬리(cat/short/puff/bushy)
+   pal: 그림 색, ears: 귀 모양(cat/fox/dog/rabbit/round/none), tail: 꼬리(cat/short/puff/bushy)
+   model3d: 홈 방 3D 모델이 있는 스킨(cat3d.js SKIN3D). 없으면 3D 대신 2D 그림으로 보여요
    이름·색·이야기는 [임시] 콘텐츠예요.
    --------------------------------------------------------- */
 const SKINS = [
@@ -93,6 +94,9 @@ const SKINS = [
   { id: 'rabbit', name: '꿈속 토끼', rank: 'epic', type: '꿈', ears: 'rabbit', tail: 'puff',
     pal: { body: '#FFFFFF', belly: '#FFF4F6', ear: '#FFC2CF' }, stripes: false,
     story: '줄넘기 꿈을 꾸다 깡충깡충 토끼가 됐대요.' },
+  { id: 'turtle', name: '꿈속 거북', rank: 'epic', type: '꿈', ears: 'none', tail: 'short', model3d: true,
+    pal: { body: '#98D4B6', belly: '#F1E2A6', stripe: '#98D4B6', line: '#2F5E4A' }, stripes: false,
+    story: '수영장에서 백 바퀴를 돈 날, 헬냥이는 수경을 쓴 거북이가 됐어요. 느려도 끝까지 가요.' },
   // 한정 (전설) — 림버스식: 첫 1주는 유료 가챠로만, 1주 뒤부터 코인·꿈조각으로도
   { id: 'fox', name: '겨울잠 여우', rank: 'legend', type: '한정 꿈', limited: true, ears: 'fox', tail: 'bushy',
     pal: { body: '#F28C3A', belly: '#FFF4E6', ear: '#FFE3C8', stripe: '#F28C3A' }, stripes: false,

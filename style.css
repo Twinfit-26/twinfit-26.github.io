@@ -1868,3 +1868,16 @@ body.tour-free #tabbar { z-index: 46; }
 .acct-guest { color: var(--danger); font-weight: 700; }
 .account-card .btn-block { margin-top: 6px; }
 .acct-consents { display: flex; flex-direction: column; gap: 12px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+
+/* ③ 꿈 바구니 (rewards.js basketCard) — 인터넷 없이 한 운동의 보상이 담겨요 */
+.basket-card { padding: 12px 14px; }
+.basket-card.has { box-shadow: 0 0 0 2px var(--primary-soft) inset; }
+.basket-row { display: flex; align-items: center; gap: 12px; }
+.basket-ico { font-size: 26px; line-height: 1; }
+.basket-main { flex: 1; min-width: 0; }
+.basket-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 6px; }
+.bar.thin { height: 8px; }
+.bar.thin .bar-fill { min-width: 0; background: linear-gradient(90deg, #9EC9FF, #6FA8F5); }
+.basket-line { margin: 6px 0 0; }
+.basket-cap { margin: 8px 0 0; border-top: 1px dashed var(--line, rgba(0, 0, 0, .08)); padding-top: 6px; }
+.srv-note { margin: 6px 0 0; padding: 8px 10px; border-radius: 10px; background: var(--primary-soft); line-height: 1.5; }

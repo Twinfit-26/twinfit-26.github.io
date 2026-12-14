@@ -317,6 +317,7 @@ Object.assign(featureActions, {
     u.care.full = Math.min(CARE.fullMax, u.care.full + f.full);
     const got = f.bond ? careGain(u, 'snack') : 0;
     careReact('eat', bondLine(u, k === 'snack' ? 'snack' : 'feed', undefined, Date.now()));
+    state.careOpen = false; // 행동을 고르면 돌봄 버튼을 닫아요: 버튼이 고양이 반응(모션)을 가리지 않게 (2026-12-15 사용자)
     saveDB(); render(); Sound.play('ok');
     toast(`${f.emoji} ${f.name}을(를) 줬어요 · 포만감 +${f.full}${got ? ` · 친밀도 +${got}` : f.bond ? ' (오늘 돌봄 친밀도는 다 받았어요)' : ''}`);
   },
@@ -335,6 +336,7 @@ Object.assign(featureActions, {
     syncCare(u);
     const s = bondStageOf(u.care.bond), got = careGain(u, 'pet');
     careReact('pet', bondLine(u, 'pet', s, Date.now()), s === 0 ? 'flinch' : s >= 2 ? 'purr' : 'pet');
+    state.careOpen = false; // 반응을 가리지 않게 닫아요
     saveDB(); render(); Sound.play('tick');
     if (got) toast(`✋ 쓰다듬었어요 · 친밀도 +${got}`);
   },
@@ -353,6 +355,7 @@ Object.assign(featureActions, {
     syncCare(u);
     const got = careGain(u, 'play');
     careReact('play', bondLine(u, 'play', undefined, Date.now()));
+    state.careOpen = false; // 반응을 가리지 않게 닫아요
     saveDB(); render(); Sound.play('ok');
     toast(`${ITEMS.find(i => i.id === toy).emoji} 같이 놀았어요${got ? ` · 친밀도 +${got}` : ' (오늘 놀기 친밀도는 다 받았어요)'}`);
   },

@@ -300,6 +300,9 @@ function gainExp(u, n) {
 }
 /** 앱 행동 경험치. 하루 한도(EXP_ACTIONS.perDay)를 넘으면 주지 않아요. */
 function actionExp(u, kind) {
+  // ④-1: 서버 계정의 물·식단·일기는 서버에 올리고 경험치는 서버가 줘요 (economy.js)
+  const sx = typeof econActionExp === 'function' ? econActionExp(u, kind) : null;
+  if (sx) return sx;
   const a = EXP_ACTIONS[kind], d = dayKey();
   if (a.perDay) {
     if (u.expDay.day !== d) u.expDay = { day: d };
@@ -433,7 +436,9 @@ function dailyQuests(u) {
 }
 function questRows(u) {
   syncDay(u);
-  const ds = todayStats(u), ws = statsIn(u, rangeOfWeek(weekKey()));
+  // ④-1: 서버 계정은 서버가 센 숫자로 보여줘요(받을 때도 서버가 확인해요) (economy.js)
+  const sv = typeof econStats === 'function' ? econStats(u) : null;
+  const ds = sv ? sv.day : todayStats(u), ws = sv ? sv.week : statsIn(u, rangeOfWeek(weekKey()));
   ds.stretch = restStretched(u) ? 1 : 0; // 휴식 퀘스트 '스트레칭'은 스스로 체크해요
   const row = (q, s, done) => ({ ...q, cur: Math.min(q.goal, Math.floor(s[q.metric])), ok: s[q.metric] >= q.goal, done: done.includes(q.id) });
   return {
@@ -503,6 +508,24 @@ function finishWalk(u) {
   if (u.walkLog.length > 60) u.walkLog.shift();
   u.walk = null;
   return entry;
+}
+/** 서버 계정(④-2): 서버가 정한 산책 결과(기념품·코인)를 이 기기 기록에 적어요.
+ *  이야기는 서버에 없어서 날짜·장소·기념품으로 골라요(받을 때 창과 다시 받은 일지가 같게) */
+function walkEntryFromServer(x) {
+  const t = Date.parse(x.t) || now();
+  const story = WALK_STORIES[hashStr(`${dayKey(t)}|${x.place}|${x.souvenir}`) % WALK_STORIES.length].replace('{place}', x.place || '');
+  return { t, min: Number(x.min) || 0, place: x.place || '', story, souvenir: x.souvenir, coins: Number(x.coins) || 0 };
+}
+/** 산책 이야기 창 (체험 계정은 finishWalk 결과, 서버 계정은 economy.js 가 서버 결과로 불러요) */
+function walkResultModal(w) {
+  const sv = SOUVENIRS.find(s => s.id === w.souvenir) || SOUVENIRS[0];
+  Sound.play(sv.rank === 'legend' ? 'legend' : 'coin');
+  if (RANK_ORDER.indexOf(sv.rank) >= 2) confetti(50);
+  openModal(`<div class="modal-art">${sv.emoji}</div>
+      <h3>${esc(w.place)} 산책 이야기</h3>
+      <p class="story">“${esc(w.story)}”</p>
+      <p>기념품 <b>${sv.name}</b> ${rankBadge(sv.rank)}<br>코인 +${w.coins}</p>
+      <div class="modal-actions two"><button class="btn btn-ghost" data-action="close-modal">확인</button><button class="btn btn-primary" data-action="modal-nav" data-to="dex">도감 보기</button></div>`);
 }
 
 /* ---------------------------------------------------------
@@ -1696,15 +1719,8 @@ const featureActions = {
     const u = me();
     if (!walkDone(u)) return;
     const w = finishWalk(u);
-    const sv = SOUVENIRS.find(s => s.id === w.souvenir);
     saveDB(); render(); bumpCoin();
-    Sound.play(sv.rank === 'legend' ? 'legend' : 'coin');
-    if (RANK_ORDER.indexOf(sv.rank) >= 2) confetti(50);
-    openModal(`<div class="modal-art">${sv.emoji}</div>
-      <h3>${esc(w.place)} 산책 이야기</h3>
-      <p class="story">“${esc(w.story)}”</p>
-      <p>기념품 <b>${sv.name}</b> ${rankBadge(sv.rank)}<br>코인 +${w.coins}</p>
-      <div class="modal-actions two"><button class="btn btn-ghost" data-action="close-modal">확인</button><button class="btn btn-primary" data-action="modal-nav" data-to="dex">도감 보기</button></div>`);
+    walkResultModal(w);
   },
 
   'meal-quick': el => {
@@ -1742,12 +1758,18 @@ const featureActions = {
   'meal-del': el => {
     const u = me(), t = Number(el.dataset.t);
     confirmModal({ art: '🗑️', title: '이 식단 기록을 지울까요?', text: '지운 기록은 되돌릴 수 없어요.', ok: '지우기', okClass: 'btn-danger', cancel: '그만두기',
-      onOk: () => { careUnmeal(u, t); u.meals = u.meals.filter(m => m.t !== t); saveDB(); render(); } }); // 59번: 지운 끼니만큼 포만감을 되돌려요
+      onOk: () => {
+        const m = u.meals.find(x => x.t === t);
+        if (m && m.cid && typeof econActionUndo === 'function') econActionUndo(u, m.cid); // ④-1: 서버 숫자에서도 빼요
+        careUnmeal(u, t); u.meals = u.meals.filter(x => x.t !== t); saveDB(); render();
+      } }); // 59번: 지운 끼니만큼 포만감을 되돌려요
   },
   water: el => {
     const u = me(), d = Number(el.dataset.d), k = dayKey();
-    u.water[k] = Math.max(0, (u.water[k] || 0) + d);
+    const before = u.water[k] || 0;
+    u.water[k] = Math.max(0, before + d);
     const xp = d > 0 ? actionExp(u, 'water') : null;
+    if (d < 0 && before > 0 && typeof econWaterUndo === 'function') econWaterUndo(u); // ④-1: 서버 숫자에서도 빼요
     saveDB(); render();
     if (d > 0) {
       Sound.play('water');

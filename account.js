@@ -61,6 +61,7 @@ async function serverBoot() {
   if (linking && Server.account && !Server.account.is_guest) toast('구글 계정을 연결했어요 ✨ 이제 다른 기기에서도 로그인할 수 있어요');
   state.lastStage = null;
   route();
+  if (typeof srvRewardsBoot === 'function') srvRewardsBoot(); // ③ 모아 둔 운동 올리기·꿈 바구니 (rewards.js)
   // 다른 탭에서 로그아웃했거나 서버에서 로그인이 끝났을 때
   Server.onSignedOut(() => {
     if (db.session && db.session !== DEMO_ID) { db.session = null; saveDB(); }
@@ -288,6 +289,7 @@ const accountForms = {
     toast(`${acc.nickname}님, 반가워요! 오늘부터 같이 운동하자냥 🐾`);
     go('home');
     setTimeout(startTour, 500);
+    if (typeof econRefresh === 'function') econRefresh(); // ④-1: 새 계정의 서버 지갑·출석·퀘스트를 받아 와요 (economy.js)
   },
 
   async nickname(f) {

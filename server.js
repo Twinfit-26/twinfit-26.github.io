@@ -2,7 +2,9 @@
    트윈핏 서버 연결 (Supabase) — docs/서버_기획.md 15절 ②-1 계정 뼈대
    - 게스트(익명)로 바로 시작 → 설정에서 구글 연결 (웹). APK 구글 로그인은 ②-3(안드로이드 구글 로그인)에서
    - 앱에는 프로젝트 주소와 공개 키(publishable)만 넣어요. 비밀 키는 앱·레포에 없어요.
-   - 지금 서버가 맡는 것: 계정·닉네임·친구 코드·동의·나이·탈퇴. 재화·기록은 ③④에서 옮겨요(그때까지 이 기기 저장소)
+   - 지금 서버가 맡는 것: 계정·닉네임·친구 코드·동의·나이·탈퇴, ③ 운동 보상(코인·경험치 계산·꿈 바구니),
+     ④-1 지갑(코인·구름담요·꿈조각·보호권·사료)·가챠·교환소·상점·출석·퀘스트·레벨 보상(economy.js).
+     산책·스테이지·탑·광고·월정액 하루치(④-2)와 체중·식단 내용 같은 나머지 기록은 아직 이 기기 저장소
    ========================================================= */
 'use strict';
 
@@ -206,4 +208,44 @@ const Server = {
     await this.rpc('delete_my_account', { p_nickname: nickname });
     await this.signOut();
   },
+
+  /* ③ 기록·보상 (rewards.js 가 불러요). 코인·경험치는 서버가 계산해요 */
+  // 운동 올리기 → { status, note, coins, exp, base_coins, credit_sec, cap_left, … }. 같은 client_id 는 처음 결과 그대로
+  async submitWorkout(p, timeoutMs = 10000) {
+    let timer;
+    const late = new Promise((_, rej) => { timer = setTimeout(() => rej(new Error('network timeout')), timeoutMs); });
+    try { return await Promise.race([this.rpc('workout_submit', { p }), late]); } finally { clearTimeout(timer); }
+  },
+  rewardStatus() { return this.rpc('reward_status'); },
+  basketClaim() { return this.rpc('basket_claim'); },
+  registerDevice(hash) { return this.rpc('device_register', { p_device_hash: hash }); },
+
+  /* ④-1 재화·가챠 (economy.js 가 불러요). 지갑은 서버에 있고, 할 수 없는 요청은 { ok:false, error } 로 와요 */
+  economyState() { return this.rpc('economy_state'); },
+  checkIn(p) { return this.rpc('check_in', { p }); },
+  questClaim(p) { return this.rpc('quest_claim', { p }); },
+  actionLog(p, timeoutMs = 10000) {
+    let timer;
+    const late = new Promise((_, rej) => { timer = setTimeout(() => rej(new Error('network timeout')), timeoutMs); });
+    return Promise.race([this.rpc('action_log', { p }), late]).finally(() => clearTimeout(timer));
+  },
+  actionRemove(cid) { return this.rpc('action_remove', { p_client_id: cid }); },
+  gachaPull(p) { return this.rpc('gacha_pull', { p }); },
+  guideFreePull() { return this.rpc('guide_free_pull'); },
+  exchange(p) { return this.rpc('exchange', { p }); },
+  shopBuy(p) { return this.rpc('shop_buy', { p }); },
+  careUse(kind) { return this.rpc('care_use', { p_kind: kind }); },
+  equip(kind, id) { return this.rpc('equip', { p_kind: kind, p_id: id }); },
+  testPurchase(p) { return this.rpc('test_purchase', { p }); },
+
+  // ④-2 산책·탑 패스·월정액 하루치·광고 (economy.js) — 스테이지 클리어 보상은 submitWorkout 결과의 clear 에 와요
+  walkStart(minutes) { return this.rpc('walk_start', { p: { minutes } }); },
+  walkClaim() { return this.rpc('walk_claim'); },
+  towerPassClaim() { return this.rpc('tower_pass_claim'); },
+  monthlyClaim() { return this.rpc('monthly_claim'); },
+  adStart() { return this.rpc('ad_start'); },
+  adClaim(id) { return this.rpc('ad_claim', { p_ad_id: id }); },
 };
+
+// 인터넷이 끊겨서 실패했나 (그럼 기기에 모아 두고 나중에 올려요)
+const isNetErr = e => /fetch|network|Load failed|timeout/i.test(String((e && (e.message || e.name)) || e));

@@ -69,7 +69,7 @@ const GUIDES = [
   { id: 'care', tab: 'home', name: '돌봄·친밀도', emoji: '💕', view: 'home', steps: [
     { view: 'home', sel: '.care-card', enter: () => { state.careOpen = false; }, say: '여기가 내 상태다냥! 🍚는 배부른 정도, 얼굴은 기분, 하트는 너와 나의 친밀도다냥. 레벨을 누르면 내 정보로 간다냥.' },
     { view: 'home', sel: '.cat-btn', do: true, skipIf: () => state.careOpen || !document.querySelector('.cat-btn'), say: '나를 눌러 보라냥!' },
-    { view: 'home', sel: ['.care-ring', '.room-card'], skipIf: () => !document.querySelector('.care-ring'), say: '밥은 네가 식단을 기록하면 나도 같이 먹는다냥. 아침 8시·점심 12시·저녁 6시가 지나면 배가 고파진다냥. 사료·간식은 상점에서 코인으로 사서 줄 수 있고, 쓰다듬거나 장난감으로 놀아 주면 친밀도가 오른다냥!' },
+    { view: 'home', sel: ['.care-ring', '.room-card'], skipIf: () => !document.querySelector('.care-ring'), say: '밥은 네가 식단을 기록하면 나도 같이 먹는다냥. 아침 8시·점심 12시·저녁 6시가 지나면 배가 고파진다냥. 사료·간식은 상점에서 코인으로 사서 줄 수 있고, 쓰다듬거나 장난감으로 놀아 주면 친밀도가 오른다냥! 하나를 고르면 버튼이 닫히고 내가 반응하는 걸 볼 수 있다냥.' },
     { view: 'home', sel: '.care-hearts', say: '배고픈 채로 두면 친밀도가 줄고, 단계도 내려간다냥… 하트가 깨져서 깜빡이면 밥을 챙겨 달라냥! 하트를 누르면 단계마다 내가 뭘 하는지 볼 수 있다냥.' },
   ] },
   // 3D 최소판 (2026-12-13): 홈 냥이 방이 3D로 보일 때만 저절로 떠요 (3D가 꺼진 기기·2D 대체 화면에서는 안 떠요)
@@ -93,6 +93,16 @@ const GUIDES = [
   { id: 'account', tab: 'basic', name: '내 계정·구글 연결', emoji: '🔑', view: 'settings', when: () => serverMode() && !!document.querySelector('.account-card .acct-row'), steps: [
     { view: 'settings', sel: '.account-card', say: '여기가 네 계정이다냥! 닉네임은 처음에 내가 지어 줬는데, \'바꾸기\'로 마음대로 바꿀 수 있다냥. 친구 코드는 친구를 사귈 때 쓴다냥.' },
     { view: 'settings', sel: '.account-card [data-action="google-link"]', skipIf: () => !document.querySelector('.account-card [data-action="google-link"]'), say: '게스트 계정은 이 기기에만 묶여 있다냥. 기기를 바꾸거나 브라우저를 지우면 나를 다시 못 만난다냥… 구글을 연결해 두면 어디서든 로그인할 수 있다냥! 7일 동안 안 오면 게스트 계정은 정리되니 꼭 자주 와 달라냥.' },
+  ] },
+  // 서버 ③ 기록·보상 (2026-12-14): 홈에 꿈 바구니 카드가 보일 때(서버 계정) 처음 한 번 떠요
+  { id: 'basket', tab: 'home', name: '운동 보상·꿈 바구니', emoji: '☁️', view: 'home', when: () => serverMode() && !!document.querySelector('.basket-card'), steps: [
+    { view: 'home', sel: '.basket-card', say: '이제 운동 보상은 서버가 계산한다냥! 운동을 끝내면 기록을 올리고, 서버가 준 코인·경험치만 받는다냥. 운동 코인은 하루 700개까지인데, 안 쓴 만큼은 다음 날로 넘어가서(월요일에 처음부터) 하루에 최대 1,400개까지 받을 수 있다냥.' },
+    { view: 'home', sel: '.basket-card .basket-head', say: '인터넷이 없을 때 한 운동은 여기 꿈 바구니에 담긴다냥. 바구니는 마지막으로 연결한 때부터 24시간 동안 한 운동만 담으니까, 연결되면 \'받기\'를 꼭 눌러 달라냥. 받아야 다시 0시간부터 담긴다냥!' },
+  ] },
+  // 서버 ④-1 재화·가챠 (2026-12-14): 서버 계정이 꿈 화면(재화가 보일 때)에 처음 들어오면 한 번 떠요
+  { id: 'wallet', tab: 'dream', name: '서버 지갑', emoji: '👛', view: 'dream', when: () => typeof Econ !== 'undefined' && Econ.synced && srvEconOn(me()) && !!document.querySelector('.wallet'), steps: [
+    { view: 'dream', sel: '.wallet', say: '이제 코인·구름담요·꿈조각은 서버 지갑에 들어 있다냥! 꿈 꾸기·교환소·상점·사료 사기는 서버에서 바로 처리해서, 기기를 바꿔도 그대로 남는다냥.' },
+    { view: 'dream', say: '그래서 재화를 쓰거나 출석·퀘스트·월정액·광고 보상을 받을 땐, 산책을 보내고 받을 때도 인터넷이 필요하다냥. 운동이랑 물·식단·일기 적기는 인터넷이 없어도 되고, 연결되면 알아서 올려 준다냥! 스테이지 클리어 보상도 그 운동이 올라갈 때 같이 받는다냥.' },
   ] },
   // 상점은 UI 개선 3단계부터 꿈 탭의 '상점' 칸이에요: when 이 참일 때(상점 칸을 볼 때)만 저절로 떠요
   { id: 'shop', tab: 'dream', name: '상점과 재화', emoji: '🛍️', view: 'dream', when: () => state.dreamTab === 'shop', steps: [

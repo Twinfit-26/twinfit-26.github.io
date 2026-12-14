@@ -360,7 +360,7 @@ function catSVG(stage, opts = {}) {
       const r = 17 * ((skin && skin.earSize) || 1), x = (s < 0 ? L : R) - s * (r * 0.9), y = T + 4;
       return `<circle cx="${x}" cy="${y}" r="${r}" fill="${earFill}" stroke="${C.line}" stroke-width="4"/><circle cx="${x}" cy="${y + 2}" r="${r * 0.5}" fill="${C.ear}"/>`;
     }
-    if (earType === 'dog') return '';
+    if (earType === 'dog' || earType === 'none') return '';
     return ear(s);
   }).join('');
   // 강아지 귀는 몸 위에 겹쳐서 늘어뜨려요
@@ -649,7 +649,7 @@ function view3dOn(u) {
   if (state.no3d || db.view3d === false) return false;
   if (db.view3d !== true && (reducedMotion() || db.view3dSlow)) return false;
   if (!webgl2Ok()) return false;
-  if (u && equippedSkin(u).id !== 'basic') return false;
+  if (u && equippedSkin(u).id !== 'basic' && !equippedSkin(u).model3d) return false;   // 3D 모델이 없는 스킨은 2D
   return true;
 }
 const cat3dReady = () => !!(window.cat3d && window.cat3d.state === 'ready');
@@ -693,9 +693,10 @@ function sync3d(u) {
     if (first) setTimeout(() => { if (c.state === 'loading' && !state.no3d) stop3d('timeout'); }, 8000); // 8초 안에 못 뜨면 이번엔 2D
     p.then(() => {
       if (c.state !== 'ready') return;
-      c.setAuto(!state.careOpen);           // 돌봄 버튼이 열리면 가운데로 와서 사용자를 봐요
+      // 돌봄 반응을 먼저: 행동을 고르면 메뉴가 닫히며 혼자 돌아다니기가 켜지는데, 반응이 끝난 뒤에 돌아다녀요
       const fx = state.careFx;
       if (fx && fx.until > Date.now() && state.cat3dFx !== fx) { state.cat3dFx = fx; c.react(fx.kind); }
+      c.setAuto(!state.careOpen);           // 돌봄 버튼이 열리면 가운데로 와서 사용자를 봐요
     });
   }).catch(e => { console.info('3D를 불러오지 못했어요:', e && e.message); stop3d('load-failed'); });
 }
@@ -901,6 +902,7 @@ function viewHome(u) {
     <button class="btn btn-primary btn-lg" data-nav="exercise">${u.active || u.stageRun ? '▶ 운동 이어서' : '🏃 운동 시작'}</button>
     <button class="btn btn-secondary btn-lg" data-action="log-weight">⚖️ 체중 기록</button>
   </div>
+  ${basketCard(u) /* ③ 꿈 바구니·오늘 남은 운동 보상 (rewards.js) */}
   ${todayCard(u)}
   ${progressCard(u, p)}`;
 }
@@ -1443,21 +1445,30 @@ const actions = {
     render();
   },
 
-  'stop-ex': () => {
+  'stop-ex': async () => {
     const u = me();
     if (!u || !u.active) return;
     const ex = exById(u.active.type);
     const raw = elapsed(u);
     const sec = Math.min(raw, MAX_WORKOUT_SEC);
     const kcal = kcalOf(ex, sec);
-    const bonus = coinMultiplier(u); // 시즌 패스 ×1.2, 스킨 등급 보너스
-    const coins = Math.floor(kcal * bonus.mult);
-    const exp = workoutExp(u, sec);
-    const t = now();
+    const srv = srvRewardsOn(u); // ③ 서버 계정: 코인·경험치는 서버가 계산해요 (rewards.js)
+    const bonus = srv ? { mult: 1, parts: [] } : coinMultiplier(u); // 시즌 패스 ×1.2, 스킨 등급 보너스
+    let coins = srv ? 0 : Math.floor(kcal * bonus.mult);
+    let exp = srv ? 0 : workoutExp(u, sec);
+    const t = now(), startedAt = u.active.startedAt;
     u.active = null;
-    if (sec > 0) { u.workouts.push({ t, type: ex.id, sec, kcal: round1(kcal), coins, exp }); raidAssign(u, u.workouts[u.workouts.length - 1]); } // 24번: 기본 보스
-    u.coins += coins;
-    gainExp(u, exp);
+    const rec = sec > 0 ? { t, type: ex.id, sec, kcal: round1(kcal), coins, exp } : null;
+    if (rec) { u.workouts.push(rec); raidAssign(u, rec); } // 24번: 기본 보스
+    let res = null;
+    if (srv && rec) {
+      saveDB(); render();
+      res = await srvWorkout(u, rec, { type: ex.id, started_at: new Date(startedAt).toISOString(), sec, kcal: round1(kcal), counted_by: 'timer', auto_stopped: raw > MAX_WORKOUT_SEC });
+      ({ coins, exp } = res);
+    } else {
+      u.coins += coins;
+      gainExp(u, exp);
+    }
     saveDB();
     render();
     bumpCoin();
@@ -1468,16 +1479,16 @@ const actions = {
       <div class="modal-cat${exImg ? ' wide' : ''}">${exImg
         ? `<img src="${exImg}" alt="${eulReul(ex.name)} 마친 고양이">`
         : catSVG(progressOf(u).stage, { happy: true, skin: equippedSkin(u), label: '운동을 마친 고양이' })}</div>
-      <h3>${coins > 0 ? '수고했다냥!' : '너무 짧았다냥'}</h3>
-      <p>${ex.name} ${fmtDuration(sec)} 완료${coins > 0 ? '' : '<br>1kcal 이상 태우면 코인을 받을 수 있어요.'}</p>
+      <h3>${kcal >= 1 ? '수고했다냥!' : '너무 짧았다냥'}</h3>
+      <p>${ex.name} ${fmtDuration(sec)} 완료${kcal >= 1 ? '' : '<br>1kcal 이상 태우면 코인을 받을 수 있어요.'}</p>
       <div class="result-grid">
         <div class="stat"><span>운동 시간</span><b class="num">${fmtClock(sec)}</b></div>
         <div class="stat"><span>소모 칼로리</span><b class="num">${kcal.toFixed(1)}</b></div>
-        <div class="stat hl"><span>받은 코인</span><b class="num">+${fmtInt(coins)}</b></div>
-        <div class="stat xp"><span>경험치</span><b class="num">+${fmtInt(exp)}</b></div>
+        ${srvRewardCells(res, coins, exp)}
       </div>
       ${bonus.parts.length && coins > 0 ? `<p class="small bonus-note">✨ 코인 보너스 ×${bonus.mult.toFixed(2)} (${bonus.parts.join(' · ')})</p>` : ''}
       <p class="small">지방으로 치면 약 ${Math.round((kcal / KCAL_PER_KG) * 1000)}g을 태운 셈이에요 (7,700kcal ≈ 1kg).${raw > MAX_WORKOUT_SEC ? '<br>3시간이 넘어서 3시간까지만 인정했어요.' : ''}</p>
+      ${srvResultNote(res, sec)}
       ${raidPickHTML(u, t)}
       ${sec > 0 ? `<label class="btn btn-secondary btn-block proof-btn" role="button" tabindex="0">📷 사진으로 운동 인증하기 <input type="file" accept="image/*" capture="environment" hidden data-change="proof" data-t="${t}"></label>` : ''}
       <div class="modal-actions two">
@@ -1572,6 +1583,8 @@ const actions = {
 };
 Object.assign(actions, featureActions); // features.js 의 버튼 동작
 Object.assign(actions, accountActions); // account.js: 게스트·구글 시작, 닉네임, 구글 연결
+Object.assign(actions, rewardActions);  // rewards.js: 꿈 바구니 받기
+econWrapActions(actions);                // economy.js: 서버 계정이면 재화 쓰기·받기를 서버 함수로
 
 /* ---------------------------------------------------------
    14. 폼 처리

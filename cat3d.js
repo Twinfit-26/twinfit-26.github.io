@@ -8,6 +8,8 @@
    - 무엇을 할지는 catlife.js(CatLife)가 고르고, 여기서는 걸어가기·동작·시선·눈 깜빡임만 해요.
    - three.js는 lib/three-lite.js(scripts/3d/build_three.mjs로 만든 묶음), 고양이는 assets/3d/cat.glb
      + 털 텍스처 assets/3d/cat-basic.webp (scripts/3d/make_cat.sh)
+   - 동물 스킨(헬냥이 몸 스킨: 거북이 …)은 assets/3d/skins/<id>.glb + 재질별 텍스처. 뼈대·동작이 헬냥이와 같아서
+     모델만 바꿔 끼워요(SKIN3D, setSkin). 만드는 법: scripts/3d/make_<동물>_skin.py → rig_skin.py → optimize_glb.mjs
    - 이 파일은 모듈이에요. app.js가 3D를 켤 때 import()로 불러요(CSP script-src 'self' 그대로).
    ========================================================= */
 const MODEL_VER = 1;                                   // 모델·텍스처를 다시 만들면 올려요(서비스 워커가 그림을 저장본 먼저 줘서). sw.js SHELL의 ?v=도 같이
@@ -43,6 +45,7 @@ let spec = null, life = null, mem = null;
 
 /* ---------- 고양이 ---------- */
 let rig, mesh, mixer, bones = {}, GAIT = {}, INFO = {};
+let meshes = [], catRoot = null, skinId = 'basic', skinP = null;   // meshes: 고양이(스킨)의 모든 메시, mesh: 몸(눈 찾기·체형)
 const layers = { body: {}, tail: {} };
 let cur = { body: null, tail: null }, curName = 'idle', tailMode = null;
 let bodyCur = 0, bodyTarget = 0;
@@ -72,17 +75,31 @@ function check() {
 }
 
 let loadP = null, buildP = null;
+/* 동물 스킨 3D: 헬냥이와 같은 뼈대·동작의 다른 모델. tex는 재질 이름 → 텍스처, body는 몸 재질(눈 찾기·체형) */
+const SKIN3D = {
+  turtle: { glb: 'assets/3d/skins/turtle.glb', body: 'turtle_clay',
+    tex: { turtle_clay: 'assets/3d/skins/turtle-turtle_clay.webp', shell_clay: 'assets/3d/skins/turtle-shell_clay.webp' } },
+};
+const SKIN_VER = 1;                                    // 스킨 모델·텍스처를 다시 만들면 올려요
 function loadAll() {
-  if (!loadP) loadP = (async () => {
-    T = await import('./lib/three-lite.js');
-    const gl = new T.GLTFLoader();
+  if (!loadP) loadP = import('./lib/three-lite.js').then(m => { T = m; });
+  return loadP;
+}
+/* 모델 하나 불러오기: basic = 헬냥이(cat.glb + 털 텍스처), 그 밖 = SKIN3D */
+async function loadModel(id) {
+  await loadAll();
+  const gl = new T.GLTFLoader(), tl = new T.TextureLoader();
+  if (!SKIN3D[id]) {
     const [gltf, tex] = await Promise.all([
       gl.loadAsync(url(`assets/3d/cat.glb?v=${MODEL_VER}`)),
-      new T.TextureLoader().loadAsync(url(`assets/3d/cat-basic.webp?v=${MODEL_VER}`)),
+      tl.loadAsync(url(`assets/3d/cat-basic.webp?v=${MODEL_VER}`)),
     ]);
-    return { gltf, tex };
-  })();
-  return loadP;
+    return { id: 'basic', gltf, tex: { '*': tex }, body: '*' };
+  }
+  const sk = SKIN3D[id], names = Object.keys(sk.tex);
+  const [gltf, ...texs] = await Promise.all([gl.loadAsync(url(`${sk.glb}?v=${SKIN_VER}`)), ...names.map(n => tl.loadAsync(url(`${sk.tex[n]}?v=${SKIN_VER}`)))]);
+  const tex = {}; names.forEach((n, i) => { tex[n] = texs[i]; });
+  return { id, gltf, tex, body: sk.body };
 }
 
 async function mount(el, s) {
@@ -92,7 +109,7 @@ async function mount(el, s) {
   container = el;
   if (!renderer) {
     st = 'loading';
-    if (!buildP) buildP = build();                     // 불러오는 동안 다시 그려도 한 번만 만들어요
+    if (!buildP) buildP = build(s && s.cat && hasSkin(s.cat.skin) ? s.cat.skin : 'basic');                     // 불러오는 동안 다시 그려도 한 번만 만들어요
     try { await buildP; } catch (e) { buildP = null; fail('load-failed'); throw e; }
     if (container !== el) return;                       // 기다리는 동안 다른 칸으로 바뀜
   }
@@ -127,7 +144,8 @@ function dispose() {
     (Array.isArray(m) ? m : m ? [m] : []).forEach(x => { if (x.map) x.map.dispose(); x.dispose(); });
   });
   if (renderer) { renderer.dispose(); renderer.forceContextLoss(); }
-  renderer = scene = camera = rig = mesh = mixer = null;
+  renderer = scene = camera = rig = mesh = mixer = catRoot = null;
+  meshes = []; skinId = 'basic'; skinP = null;
   bones = {}; layers.body = {}; layers.tail = {}; lids.length = 0; furniture = {}; mats = {};
   recs = []; modelCache = {}; texCache = {}; lastRects = '';
   loadP = null; buildP = null; T = null;
@@ -187,19 +205,34 @@ function react(kind) {
   const id = { eat: 'feed', pet: 'pet', purr: 'purr', play: 'play', flinch: 'flinch' }[kind];
   if (!id || !rig || !rig.visible) return Promise.resolve();
   const my = ++runId;
-  return runAct(id, my).then(() => { if (my === runId) (auto ? lifeLoop(false) : comeHere()); });
+  if (motion) { motion.resolve(false); motion = null; }   // 걸어가던 중이면 멈추고 바로 반응해요
+  reactRun = my;
+  return runAct(id, my).then(() => { if (reactRun === my) reactRun = 0; if (my === runId) (auto ? lifeLoop(false) : comeHere()); });
 }
+let reactRun = 0;                                      // 돌봄 반응 중(runId). 그동안 setAuto는 값만 바꾸고, 반응이 끝나면 이어서 해요
 /* 혼자 돌아다니기 켜기·끄기. 끄면 가운데로 와서 사용자를 봐요(돌봄 버튼이 열렸을 때) */
 function setAuto(on) {
   if (auto === !!on) return;
   auto = !!on;
   if (!rig || !rig.visible) return;
+  if (reactRun && reactRun === runId) return;          // 돌봄 반응을 먼저 끝까지 보여 줘요(버튼을 고르면 메뉴가 닫히면서 켜져요)
   if (auto) lifeLoop(false); else comeHere();
 }
 function comeHere() { const my = ++runId; runAct('come', my); }
 function setBody(v) { bodyTarget = Math.max(-1, Math.min(1, Number(v) || 0)); }
-const hasSkin = id => id === 'basic';
-async function setSkin(id) { return hasSkin(id); }
+const hasSkin = id => id === 'basic' || !!SKIN3D[id];
+/* 스킨 바꾸기: 모델을 불러와 같은 자리에서 바꿔 끼워요(뼈대·동작이 같아서 하던 동작을 이어 해요). 없는 스킨이면 false */
+function setSkin(id) {
+  if (!hasSkin(id)) return Promise.resolve(false);
+  if (!rig || id === skinId) return Promise.resolve(true);
+  const want = id;
+  skinP = loadModel(id).then(m => {
+    if (!rig || want !== m.id || skinP !== p) return rig ? want === skinId : false;   // 기다리는 동안 또 바뀜·정리됨
+    buildCat(m); return true;
+  }).catch(e => { console.info('3D 스킨을 불러오지 못했어요:', id, e && e.message); return false; });
+  const p = skinP;
+  return p;
+}
 function look(target) { lookMode = target || null; }
 function catRect() { return lastRect; }
 function on(ev, fn) { (handlers[ev] = handlers[ev] || []).push(fn); }
@@ -212,8 +245,9 @@ function stats() {
 /* =========================================================
    장면 만들기
    ========================================================= */
-async function build() {
-  const { gltf, tex } = await loadAll();
+async function build(skin) {
+  let model;
+  try { model = await loadModel(skin); } catch (e) { if (skin === 'basic') throw e; console.info('3D 스킨 대신 헬냥이로:', skin); model = await loadModel('basic'); }
   renderer = new T.WebGLRenderer({ antialias: true, powerPreference: 'low-power' });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.outputColorSpace = T.SRGBColorSpace;
@@ -240,7 +274,7 @@ async function build() {
   scene.add(hemi, key, rim);
 
   buildRoom();
-  buildCat(gltf, tex);
+  buildCat(model);
 }
 
 const clay = (color, extra = {}) => new T.MeshStandardMaterial({ color, roughness: 0.85, ...extra });
@@ -324,27 +358,48 @@ function makeBall() {
   return g;
 }
 
-function buildCat(gltf, tex) {
-  rig = new T.Group(); scene.add(rig);
-  const root = gltf.scene; rig.add(root);
+function buildCat({ id, gltf, tex, body }) {
+  if (!rig) { rig = new T.Group(); scene.add(rig); }
+  if (catRoot) {                                       // 스킨 바꾸기: 앞 모델·동작·눈꺼풀 정리
+    if (mixer) { mixer.stopAllAction(); mixer.uncacheRoot(catRoot); }
+    rig.remove(catRoot);
+    catRoot.traverse(o => {
+      if (o.geometry) o.geometry.dispose();
+      const m = o.material; (Array.isArray(m) ? m : m ? [m] : []).forEach(x => { if (x.map) x.map.dispose(); x.dispose(); });
+    });
+  }
+  bones = {}; layers.body = {}; layers.tail = {}; cur = { body: null, tail: null }; lids.length = 0; meshes = []; mesh = null; INFO = {};
+  const root = gltf.scene; rig.add(root); catRoot = root; skinId = id;
   root.traverse(o => {
-    if (o.isSkinnedMesh) mesh = o;
+    if (o.isSkinnedMesh) meshes.push(o);
     if (o.isBone) bones[o.name] = o;
     if (o.userData && o.userData.twinfit) { try { INFO = JSON.parse(o.userData.twinfit); } catch (e) { /* 무시 */ } }
   });
   GAIT = INFO.gait || { walk: { speed: 0.3086, sec: 0.5833, D: 0.5 }, run: { speed: 0.9, sec: 0.4167, D: 0.32 } };
-  tex.flipY = false; tex.colorSpace = T.SRGBColorSpace; tex.anisotropy = 4;
-  mesh.material = new T.MeshPhysicalMaterial({ map: tex, roughness: 0.82, sheen: 0.9, sheenRoughness: 0.55, sheenColor: new T.Color(0xFFE6D0) });
-  mesh.castShadow = true; mesh.frustumCulled = false;
+  for (const m of meshes) {
+    const name = m.material && m.material.name, t = tex['*'] || tex[name];
+    if (t) {
+      t.flipY = false; t.colorSpace = T.SRGBColorSpace; t.anisotropy = 4;
+      const old = m.material;
+      m.material = new T.MeshPhysicalMaterial({ map: t, roughness: 0.82, sheen: 0.9, sheenRoughness: 0.55, sheenColor: new T.Color(0xFFE6D0) });
+      m.material.name = name || ''; if (old) old.dispose();
+    } else if (m.material && !m.material.transparent) m.material.roughness = Math.max(m.material.roughness, 0.45);   // 단색 부품(수경 끈 …)은 glb 색 그대로
+    m.castShadow = !(m.material && m.material.transparent); m.frustumCulled = false;
+    if (!mesh && (body === '*' || name === body)) mesh = m;
+  }
+  if (!mesh) mesh = meshes[0];
   mixer = new T.AnimationMixer(root);
   const isTail = t => /^tail\d/.test(t.name.split('.')[0]);
   for (const c of gltf.animations) {
-    const body = c.tracks.filter(t => !isTail(t)), tail = c.tracks.filter(isTail);
-    if (body.length) layers.body[c.name] = mixer.clipAction(new T.AnimationClip(c.name + ':body', c.duration, body));
+    const bodyT = c.tracks.filter(t => !isTail(t)), tail = c.tracks.filter(isTail);
+    if (bodyT.length) layers.body[c.name] = mixer.clipAction(new T.AnimationClip(c.name + ':body', c.duration, bodyT));
     if (tail.length) layers.tail[c.name] = mixer.clipAction(new T.AnimationClip(c.name + ':tail', c.duration, tail));
   }
-  setupEyelids(tex.image);
-  play('idle');
+  const bt = tex['*'] || tex[body];
+  if (bt) setupEyelids(bt.image);
+  const keep = curName;
+  play(layers.body[keep] ? keep : 'idle');
+  updateBody(0);
 }
 
 /* ---------- 눈꺼풀: 털색 타원을 눈 위에 붙여 깜빡일 때만 펼쳐요 (web/tests/3d-motion.html에서 옮김) ---------- */
@@ -411,6 +466,7 @@ function applySpec(s, fresh) {
   if (!old || fresh || JSON.stringify(old.items) !== JSON.stringify(s.items)) applyItems(s.items || []);
   if (!old || fresh || JSON.stringify(old.weather) !== JSON.stringify(s.weather) || old.theme !== s.theme) applyWeather(s.weather);
   setBody(s.cat.body);
+  if (s.cat.skin && hasSkin(s.cat.skin) && s.cat.skin !== skinId) setSkin(s.cat.skin);
   if (fresh) bodyCur = bodyTarget;
   food.visible = life.full == null || life.full >= 30;
   const present = s.cat.present !== false;
@@ -975,8 +1031,10 @@ function restoreLook() {
 }
 function updateBody(dt) {
   if (Math.abs(bodyTarget - bodyCur) > 1e-3) bodyCur += clampN(bodyTarget - bodyCur, -dt / 0.6 * 2, dt / 0.6 * 2);
-  const d = mesh.morphTargetDictionary, inf = mesh.morphTargetInfluences;
-  if (d && inf) { if (d.fat != null) inf[d.fat] = Math.max(0, bodyCur); if (d.thin != null) inf[d.thin] = Math.max(0, -bodyCur); }
+  for (const m of meshes) {                            // 스킨은 부품(등껍질 …)도 같이 통통·홀쭉해져요
+    const d = m.morphTargetDictionary, inf = m.morphTargetInfluences;
+    if (d && inf) { if (d.fat != null) inf[d.fat] = Math.max(0, bodyCur); if (d.thin != null) inf[d.thin] = Math.max(0, -bodyCur); }
+  }
 }
 function updateProps(dt, t) {
   if (food) food.visible = stepFx.food || life.full == null || life.full >= 30;

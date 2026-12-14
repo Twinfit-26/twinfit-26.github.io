@@ -9,11 +9,11 @@
    ========================================================= */
 'use strict';
 
-const CACHE = 'twinfit-v23';
+const CACHE = 'twinfit-v26';
 const META = 'twinfit-meta';          // 알림 설정을 앱과 주고받는 곳 (앱의 localStorage는 여기서 못 읽어요)
 const REMINDER_URL = './__reminder.json';
 const SHELL = [
-  './', './index.html', './style.css', './lib/supabase.js', './server.js', './catalog.js', './features.js', './stage.js', './rivals.js', './raids.js', './rest.js', './guide.js', './care.js', './weather.js', './decor.js', './account.js', './app.js', './manifest.webmanifest',
+  './', './index.html', './style.css', './lib/supabase.js', './server.js', './catalog.js', './features.js', './stage.js', './rivals.js', './raids.js', './rest.js', './guide.js', './care.js', './weather.js', './decor.js', './account.js', './rewards.js', './economy.js', './app.js', './manifest.webmanifest',
   './assets/logo.webp', './assets/icon-192.png', './assets/icon-512.png',
   ...[0, 1, 2, 3, 4, 5].map(n => `./assets/cat-${n}.webp`),
   ...['walk', 'pilates', 'hike', 'cycle'].map(n => `./assets/ex-${n}.webp`),
