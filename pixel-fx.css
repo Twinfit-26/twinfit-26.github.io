@@ -1,0 +1,221 @@
+/* 도트 연출 공통 (pixel-fx.js) — docs/연출_기획.md */
+.pfx-layer { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 75; image-rendering: pixelated; }
+
+/* 도트 글자: pixel-font.png 12×16 칸, 가로 17글자 · 세로 2줄(금빛, 하늘빛). 기본 2배, .big 4배 */
+.pfx-text { --k: 2; display: inline-flex; gap: 0; vertical-align: middle; line-height: 0; }
+.pfx-text.big { --k: 4; }
+.pfx-ch {
+  display: inline-block; width: calc(12px * var(--k)); height: calc(16px * var(--k)); margin-right: calc(-1px * var(--k));
+  background: url(assets/pixel/fx/pixel-font.png) no-repeat;
+  background-size: calc(204px * var(--k)) calc(32px * var(--k));
+  background-position: calc(-12px * var(--k) * var(--i)) calc(-16px * var(--k) * var(--r));
+  image-rendering: pixelated;
+}
+.pfx-ch.sp { background: none; width: calc(6px * var(--k)); }
+
+/* 튀어오르기(LV UP 글자 등) — 글자마다 --d 로 차례 */
+.pfx-hop .pfx-ch { animation: pfx-hop .5s steps(5) both; animation-delay: calc(var(--d, 0) * 60ms); }
+@keyframes pfx-hop { 0% { transform: translateY(40%); opacity: 0; } 50% { transform: translateY(-30%); opacity: 1; } 100% { transform: none; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .pfx-hop .pfx-ch { animation: none; }
+}
+
+/* ---------- 뽑기: 꿈속 문 열기 (PFX.dream) ----------
+   --k 문·고양이 배수, --kc 구름 배수. 시트: dream-door 128×176 ×8, door-light-<등급> 128×176 ×4, dream-cloud 192×160 ×7(커짐 3 + 일렁임 4) */
+.pfx-dream {
+  --k: 2; --kc: 3; --db: calc(5% + 112px * var(--k) * .78);
+  position: fixed; inset: 0; z-index: 66; overflow: hidden; background: #140f2c;
+  display: grid; place-items: stretch center; opacity: 0; transition: opacity .35s steps(4); touch-action: manipulation;
+}
+@media (max-height: 640px) { .pfx-dream { --k: 1.5; --kc: 2.25; } }
+.pfx-dream.on { opacity: 1; }
+.pfx-dream.quick { transition-duration: .1s; }
+.pd-bg { position: absolute; inset: 0; background: url(assets/pixel/fx/dream-bg.png) center bottom / cover no-repeat; image-rendering: pixelated; }
+.pd-stage { position: relative; width: min(100vw, 480px); height: 100%; }
+.pd-stage > * { image-rendering: pixelated; }
+
+.pd-cat { position: absolute; left: 50%; bottom: 5%; height: calc(112px * var(--k)); transform: translateX(-50%); z-index: 3; }
+.pd-cat > img, .pd-cat > svg { height: 100%; width: auto; }
+.pd-zzz { position: absolute; right: -14px; top: 8%; font: 700 20px var(--font-display, sans-serif); color: #cfe6ff; text-shadow: 0 2px 0 #3d3a7a; animation: drop-up 1.6s ease-out infinite reverse; }
+
+.pd-cloud {
+  position: absolute; left: 50%; z-index: 1; opacity: 0;
+  bottom: calc(var(--db) - (160px * var(--kc) - 176px * var(--k)) / 2);
+  width: calc(192px * var(--kc)); height: calc(160px * var(--kc)); transform: translateX(-50%);
+  background: url(assets/pixel/fx/dream-cloud.png) no-repeat;
+  background-size: calc(192px * 7 * var(--kc)) 100%;
+  background-position-x: calc(-192px * var(--kc) * var(--f, 0));
+}
+.pd-cloud.show { opacity: 1; }
+
+.pd-door-box {
+  position: absolute; left: 50%; bottom: var(--db); z-index: 2;
+  width: calc(128px * var(--k)); height: calc(176px * var(--k));
+  transform: translateX(-50%) scale(.4); opacity: 0;
+  transition: transform .4s steps(4), opacity .2s steps(2);
+}
+.pd-door-box.show { transform: translateX(-50%) scale(1); opacity: 1; }
+.pfx-dream.quick .pd-door-box { transform: translateX(-50%); opacity: 1; transition: none; }
+.pd-light, .pd-door { position: absolute; inset: 0; background-repeat: no-repeat; }
+.pd-light {
+  background-image: url(assets/pixel/fx/door-light-normal.png); background-size: 400% 100%;
+  animation: pd-shimmer .6s steps(4) infinite, pd-flash .25s steps(3);
+}
+.pd-light.r-rare { background-image: url(assets/pixel/fx/door-light-rare.png); }
+.pd-light.r-epic { background-image: url(assets/pixel/fx/door-light-epic.png); }
+.pd-light.r-legend { background-image: url(assets/pixel/fx/door-light-legend.png); }
+@keyframes pd-shimmer { to { background-position-x: calc(-128px * var(--k) * 4); } }
+@keyframes pd-flash { from { filter: brightness(2.2); } }
+.opened .pd-light { transform: scale(1.12); filter: brightness(1.25); transition: transform .3s steps(3); }
+.pd-door {
+  background-image: url(assets/pixel/fx/dream-door.png); background-size: 800% 100%;
+  background-position-x: calc(-128px * var(--k) * var(--f, 0));
+}
+.pd-item {
+  position: absolute; left: 50%; top: 52%; width: calc(48px * var(--k)); height: calc(48px * var(--k));
+  display: grid; place-items: center; font-size: calc(30px * var(--k)); line-height: 1;
+  transform: translate(-50%, -50%) scale(0); opacity: 0;
+}
+.pd-item img { width: 100%; height: 100%; object-fit: contain; image-rendering: pixelated; }
+.pfx-dream.item .pd-item { animation: pd-item-pop .6s steps(6) forwards; }
+@keyframes pd-item-pop {
+  0% { transform: translate(-50%, -30%) scale(.2); opacity: 0; }
+  60% { transform: translate(-50%, -80%) scale(1.5); opacity: 1; }
+  100% { transform: translate(-50%, -70%) scale(1.3); opacity: 1; }
+}
+.pfx-dream.shake .pd-stage { animation: pd-shake .32s steps(6); }
+@keyframes pd-shake { 20% { transform: translate(-4px, 2px); } 40% { transform: translate(4px, -2px); } 60% { transform: translate(-3px, -1px); } 80% { transform: translate(2px, 2px); } }
+.pd-skip { position: absolute; left: 0; right: 0; bottom: max(1.2%, env(safe-area-inset-bottom)); margin: 0; text-align: center; font-size: 12px; color: rgba(230, 226, 255, .6); z-index: 4; }
+
+/* ---------- 10연 카드 (PFX.cards) — card-back 72×96 ×5(0 기본, 1~4 반짝 띠), card-flip 72×96 ×4, card-frame-<등급> 72×96 ---------- */
+.pfx-dream { --kd: 1; }
+@media (min-width: 520px) and (min-height: 760px) { .pfx-dream { --kd: 1.5; } }
+.pfx-dream.cards .pd-door-box { opacity: .25; transition: opacity .3s steps(3); }
+.pfx-dream.cards .pd-cat { opacity: 0; }
+.pd-cards { position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: calc(8px * var(--kd)); padding-bottom: 6%; }
+.pd-row { display: flex; gap: calc(6px * var(--kd)); }
+.pd-card {
+  position: relative; width: calc(72px * var(--kd)); height: calc(96px * var(--kd)); padding: 0; border: 0; background: none; cursor: pointer;
+  image-rendering: pixelated; opacity: 0; animation: pd-deal .3s steps(3) forwards; animation-delay: calc(var(--d) * 60ms);
+}
+.pd-card:focus-visible { outline: 3px solid #ffe27e; outline-offset: 2px; border-radius: 8px; }
+@keyframes pd-deal { from { opacity: 0; transform: translateY(-40px) scale(.6); } to { opacity: 1; transform: none; } }
+.pd-back, .pd-front { position: absolute; inset: 0; background-repeat: no-repeat; }
+.pd-back { background-image: url(assets/pixel/fx/card-back.png); background-size: 500% 100%; background-position-x: 0; }
+.pd-card.glint .pd-back { animation: pd-glint 1.8s steps(1) infinite; }
+@keyframes pd-glint { 0%, 55% { background-position-x: 0; } 64% { background-position-x: 25%; } 73% { background-position-x: 50%; } 82% { background-position-x: 75%; } 91% { background-position-x: 100%; } }
+.pd-card.flipping .pd-back { background-image: url(assets/pixel/fx/card-flip.png); background-size: 400% 100%; animation: pd-flip-out .17s steps(1) forwards; }
+@keyframes pd-flip-out { 0% { background-position-x: 0; } 25% { background-position-x: 33.333%; } 50% { background-position-x: 66.666%; } 75%, 100% { background-position-x: 100%; } }
+.pd-front { display: none; background-size: 100% 100%; place-items: start center; }
+.pd-front.r-normal { background-image: url(assets/pixel/fx/card-frame-normal.png); }
+.pd-front.r-rare { background-image: url(assets/pixel/fx/card-frame-rare.png); }
+.pd-front.r-epic { background-image: url(assets/pixel/fx/card-frame-epic.png); }
+.pd-front.r-legend { background-image: url(assets/pixel/fx/card-frame-legend.png); }
+.pd-card.front .pd-back { display: none; }
+.pd-card.front .pd-front { display: grid; animation: pd-flip-in .17s steps(4); }
+@keyframes pd-flip-in { from { transform: scaleX(.15); } }
+.pd-thumb { display: grid; place-items: center; width: calc(52px * var(--kd)); height: calc(52px * var(--kd)); margin-top: calc(13px * var(--kd)); overflow: hidden; border-radius: 4px; }
+.pd-thumb .thumb { width: 100%; height: 100%; margin: 0; }
+.pd-card-actions { display: flex; gap: 8px; margin-top: 10px; }
+.pd-card-actions .btn { min-width: 120px; }
+
+/* ---------- 전설 컷인 (PFX.cutIn) · 한정 뽑기 ---------- */
+.pd-cut { position: absolute; inset: 0; z-index: 8; display: grid; place-items: center; pointer-events: none; animation: pd-cut-flash .5s steps(4) forwards; }
+@keyframes pd-cut-flash { 0% { background: rgba(255, 255, 255, 1); } 40% { background: rgba(255, 214, 110, .75); } 100% { background: rgba(40, 20, 10, .55); } }
+.pd-cut.out { opacity: 0; transition: opacity .2s steps(2); }
+.pd-cut-band {
+  position: relative; width: min(100vw, calc(240px * var(--k))); height: calc(160px * var(--k)); overflow: hidden;
+  background: url(assets/pixel/fx/legend-band.png) center / 100% 100% no-repeat; image-rendering: pixelated;
+  animation: pd-band-in .25s steps(3);
+}
+@keyframes pd-band-in { from { transform: scaleY(0); } }
+.pd-paw {
+  position: absolute; left: 50%; bottom: 0; width: calc(240px * var(--k)); height: calc(160px * var(--k));
+  translate: -50% 0; background: url(assets/pixel/fx/legend-paw.png) no-repeat; image-rendering: pixelated;
+  background-size: calc(240px * 10 * var(--k)) 100%; background-position-x: calc(-240px * var(--k) * var(--f, 0));
+  animation: pd-paw-in .45s steps(4) .1s both;
+}
+@keyframes pd-paw-in { from { transform: translate(28%, 45%); } }
+.pd-cut-item {
+  position: absolute; left: 50%; top: 14%; width: calc(40px * var(--k)); height: calc(40px * var(--k));
+  translate: -50% 0; display: grid; place-items: center; opacity: 0; transform: scale(.3);
+}
+.pd-cut-item .thumb { width: 100%; height: 100%; margin: 0; }
+.pd-cut.hold .pd-cut-item { opacity: 1; transform: none; transition: transform .25s steps(3), opacity .1s; }
+.pd-cut.offer .pd-paw, .pd-cut.offer .pd-cut-item { scale: 1.15; transition: scale .3s steps(3); }
+
+/* 한정 뽑기(구름담요): 새벽빛 배경 · 구름 문틀 + 하늘색 문 · 잠든 고양이 위 구름담요(96×112 ×2, 숨쉬기) */
+.pfx-dream.limited .pd-bg { background-image: url(assets/pixel/fx/dream-bg-limited.png); }
+.pfx-dream.limited .pd-door { background-image: url(assets/pixel/fx/dream-door-limited.png); }
+.pd-cat { display: grid; }
+.pd-cat > * { grid-area: 1 / 1; }
+.pd-blanket {
+  height: 100%; aspect-ratio: 96 / 112; justify-self: center; z-index: 1;
+  background: url(assets/pixel/fx/cloud-blanket.png) no-repeat 0 0 / 200% 100%; image-rendering: pixelated;
+  animation: pd-blanket 2.4s steps(1) infinite;
+}
+@keyframes pd-blanket { 50% { background-position-x: 100%; } }
+@media (prefers-reduced-motion: reduce) { .pd-blanket { animation: none; } }
+
+/* ---------- 레벨업 (PFX.lvupHead / lvupPlay) — light-pillar 64×192 ×6 (0~2 솟음, 3~5 일렁임) ---------- */
+.pfx-lvup { position: relative; height: 150px; display: grid; place-items: end center; margin: -6px auto 4px; overflow: hidden; }
+.pl-pillar {
+  position: absolute; left: 50%; bottom: 0; width: 128px; height: 192px; translate: -50% 0;
+  background: url(assets/pixel/fx/light-pillar.png) no-repeat 0 0 / 1200% 100%; image-rendering: pixelated;
+  animation: pl-rise .36s steps(1) forwards, pl-wob .6s steps(1) .36s infinite;
+}
+@keyframes pl-rise { 0% { background-position-x: 0; } 33% { background-position-x: 20%; } 66%, 100% { background-position-x: 40%; } }
+@keyframes pl-wob { 0% { background-position-x: 60%; } 33% { background-position-x: 80%; } 66% { background-position-x: 100%; } }
+.pl-cat { position: relative; height: 112px; z-index: 1; animation: pl-cat-in .4s steps(4) .25s both; }
+.pl-cat > img, .pl-cat > svg { height: 100%; width: auto; }
+@keyframes pl-cat-in { from { transform: translateY(30px); opacity: 0; } }
+.pl-head { display: flex; flex-direction: column; align-items: center; gap: 6px; margin: 2px 0 8px; }
+.pl-head .pfx-hop .pfx-ch { animation-delay: calc(.35s + var(--d, 0) * 60ms); }
+.pl-num.pfx-hop .pfx-ch { animation-delay: calc(var(--d, 0) * 40ms); }
+.pfx-drop li { opacity: 0; animation: pfx-drop .3s steps(3) forwards; animation-delay: calc(1s + var(--d, 0) * .15s); }
+@keyframes pfx-drop { from { opacity: 0; transform: translateY(-14px); } to { opacity: 1; transform: none; } }
+.pfx-end .pfx-hop .pfx-ch, .pfx-end .pl-cat, .pfx-end .pl-pillar { animation-delay: 0s !important; animation-duration: .01s !important; }
+.pfx-end .pl-pillar { animation: pl-wob .6s steps(1) infinite !important; }
+.pfx-end .pfx-drop li { animation: none; opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .pl-pillar, .pl-cat, .pfx-drop li { animation: none; opacity: 1; } .pl-pillar { background-position-x: 60%; } }
+
+/* ---------- 출석 도장 (stamp-paw 64×64 ×5: 0 도장 · 1~3 먼지 고리 · 4 가라앉음) ---------- */
+.pfx-stamp { width: 128px; height: 128px; margin: 0 auto 6px; font-size: 0; }
+.pfx-stamp i {
+  display: block; width: 100%; height: 100%; image-rendering: pixelated;
+  background: url(assets/pixel/fx/stamp-paw.png) no-repeat 0 0 / 500% 100%;
+  animation: ps-drop .3s steps(3) both, ps-dust .5s steps(1) .3s forwards;
+}
+@keyframes ps-drop { from { transform: scale(2.2) rotate(-14deg); opacity: 0; } 70% { opacity: 1; } to { transform: none; } }
+@keyframes ps-dust { 0% { background-position-x: 25%; } 33% { background-position-x: 50%; } 66% { background-position-x: 75%; } 100% { background-position-x: 100%; } }
+@media (prefers-reduced-motion: reduce) { .pfx-stamp i { animation: none; } }
+
+/* ---------- 운동 끝 (PFX.resultHead / resultPlay) — star-stamp 48×48 ×5 ---------- */
+.pfx-result { display: flex; flex-direction: column; align-items: center; gap: 4px; margin: -4px auto 6px; }
+.pr-cat { height: 112px; display: block; animation: pl-cat-in .4s steps(4) both; }
+.pr-cat > img, .pr-cat > svg { height: 100%; width: auto; }
+.pr-stars { display: flex; gap: 4px; }
+.pr-star { width: 48px; height: 48px; image-rendering: pixelated; background: url(assets/pixel/fx/star-stamp.png) no-repeat 0 0 / 500% 100%; }
+.pr-star.on { animation: pr-stamp .45s steps(1) forwards, pr-drop .2s steps(2); }
+@keyframes pr-stamp { 0% { background-position-x: 25%; } 25% { background-position-x: 50%; } 50% { background-position-x: 75%; } 75%, 100% { background-position-x: 100%; } }
+@keyframes pr-drop { from { transform: scale(1.9); } }
+.pfx-end .pr-star.on { animation: none; background-position-x: 100%; }
+@media (prefers-reduced-motion: reduce) { .pr-star.get { background-position-x: 100%; } .pr-cat { animation: none; } }
+
+/* ---------- 로딩창 2D (runLoader) — 도트 고양이 걷기 + loader-bar 16×16 ×3(0 홈 · 1 채움 · 2 채움 끝) ---------- */
+.loader-sprite.pfx-cat { width: 96px; height: 112px; background-size: 800% 600%; background-position: 0 20%; animation: pcat-8 .8s steps(8) infinite; image-rendering: pixelated; }
+.loader-bar.pfx { height: 16px; border-radius: 0; background: url(assets/pixel/fx/loader-bar.png) 0 0 / 48px 16px repeat-x; image-rendering: pixelated; position: relative; }
+.loader-bar.pfx i { border-radius: 0; background: url(assets/pixel/fx/loader-bar.png) -16px 0 / 48px 16px repeat-x; position: relative; }
+.loader-bar.pfx i::after { content: ''; position: absolute; right: -16px; top: 0; width: 16px; height: 16px; background: url(assets/pixel/fx/loader-bar.png) -32px 0 / 48px 16px no-repeat; }
+@media (prefers-reduced-motion: reduce) { .loader-sprite.pfx-cat { animation: none; } }
+
+/* ---------- 화면 전환 픽셀 디졸브 (PFX.dissolve) — dissolve-0~3.png 16×16 베이어 마스크(4px 칸)를 1배로 깔아요 ---------- */
+#view.pfx-dissolve { animation: pfx-dissolve .24s linear !important; -webkit-mask-size: 16px 16px; mask-size: 16px 16px; }
+@keyframes pfx-dissolve {
+  0% { -webkit-mask-image: url(assets/pixel/fx/dissolve-0.png); mask-image: url(assets/pixel/fx/dissolve-0.png); }
+  25% { -webkit-mask-image: url(assets/pixel/fx/dissolve-1.png); mask-image: url(assets/pixel/fx/dissolve-1.png); }
+  50% { -webkit-mask-image: url(assets/pixel/fx/dissolve-2.png); mask-image: url(assets/pixel/fx/dissolve-2.png); }
+  75% { -webkit-mask-image: url(assets/pixel/fx/dissolve-3.png); mask-image: url(assets/pixel/fx/dissolve-3.png); }
+  100% { -webkit-mask-image: none; mask-image: none; }
+}

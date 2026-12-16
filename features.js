@@ -70,7 +70,7 @@ function normalizeExtra(u) {
   u.dex = u.dex || {};
   u.roomPos = u.roomPos || {};
   if (u.tourDone === undefined) u.tourDone = true; // 처음 안내: 새로 가입한 계정만 false 로 시작해요 (newUser) // 9번 방꾸미기: 옮긴 물건 자리 { 물건id: { x, y } } (방 크기 대비 %, 왼쪽 위 기준)
-  u.settings = Object.assign({ sfx: 0.6, bgm: 0, notify: false, notifyAt: '19:00', notified: null, bmiMode: 'number', height: null, weeklyGoal: LEAGUE.weeklyGoalDefault, weeklyGoalNext: null }, u.settings || {});
+  u.settings = Object.assign({ sfx: 0.6, bgm: 0, notify: false, notifyAt: '19:00', notified: null, bmiMode: 'number', height: null, weeklyGoal: LEAGUE.weeklyGoalDefault, weeklyGoalNext: null, pullShort: false, fxLess: false }, u.settings || {});
   u.league = u.league || { week: null, tier: { hard: 0, normal: 0 }, history: [], result: null };
   // 경험치·레벨 (2026-12-11). 예전 계정은 지난 기록으로 경험치를 채우고, 지난 레벨 보상은 주지 않아요.
   if (u.exp === undefined) { u.exp = backfillExp(u); u.lvRewarded = levelInfo(u.exp).level; }
@@ -327,14 +327,16 @@ function showLevelUps() {
   const last = ups[ups.length - 1], L = levelInfo(me().exp);
   const titles = ups.filter(x => x.title);
   const opened = me().guide && !me().guide.all ? unlocksBetween(ups[0].level - 1, last.level) : []; // 이번에 열린 기능
+  const fx = typeof PFX !== 'undefined' && PFX.ready && !PFX.reduced(); // 도트 연출: 빛 기둥 + 기쁨 헬냥이 + LV UP 글자
   confetti(60);
-  Sound.play('legend');
-  openModal(`<div class="modal-art lv-pop">${L.title.badge}</div>
-    <h3>레벨 업! Lv.${last.level}</h3>
+  Sound.play(fx ? 'lvup' : 'legend');
+  openModal(`${fx ? PFX.lvupHead(ups[0].level - 1, last.level) : `<div class="modal-art lv-pop">${L.title.badge}</div>`}
+    <h3${fx ? ' class="sr-only"' : ''}>레벨 업! Lv.${last.level}</h3>
     ${titles.length ? `<p>새 칭호 <b>${titles[titles.length - 1].title.badge} ${titles[titles.length - 1].title.name}</b>을(를) 얻었어요!</p>` : '<p>꾸준히 움직인 만큼 헬냥이도 자랐다냥!</p>'}
-    <ul class="got-list">${ups.map(x => `<li>Lv.${x.level} 보상: ${rewardText(x.reward)}${x.level % DECOR.slotEveryLv === 0 ? ' · 🪑 냥이 방 +1칸' : ''}</li>`).join('')}</ul>
+    <ul class="got-list${fx ? ' pfx-drop' : ''}">${ups.map((x, i) => `<li style="--d:${i}">Lv.${x.level} 보상: ${rewardText(x.reward)}${x.level % DECOR.slotEveryLv === 0 ? ' · 🪑 냥이 방 +1칸' : ''}</li>`).join('')}</ul>
     ${opened.length ? `<div class="unlock-list"><p><b>🔓 새 기능이 열렸다냥!</b></p>${opened.map(x => `<button class="btn btn-secondary btn-sm" data-action="guide-goto" data-view="${x.view}">${x.emoji} ${x.name} 보러 가기</button>`).join('')}</div>` : ''}
     <div class="modal-actions"><button class="btn btn-primary" data-action="close-modal">좋아요</button></div>`);
+  if (fx) PFX.lvupPlay(ups[0].level - 1, last.level);
 }
 function itemThumb(item, stage = 2) {
   if (item.cat === 'skin') return `<div class="thumb thumb-skin">${catSVG(stage, { skin: item, label: item.name })}</div>`;
@@ -526,6 +528,7 @@ function walkResultModal(w) {
       <p class="story">“${esc(w.story)}”</p>
       <p>기념품 <b>${sv.name}</b> ${rankBadge(sv.rank)}<br>코인 +${w.coins}</p>
       <div class="modal-actions two"><button class="btn btn-ghost" data-action="close-modal">확인</button><button class="btn btn-primary" data-action="modal-nav" data-to="dex">도감 보기</button></div>`);
+  if (typeof PFX !== 'undefined') PFX.pop('#modal-root .modal-art', sv.rank, w.coins); // 도트: 기념품 등급 별 + 코인이 지갑으로
 }
 
 /* ---------------------------------------------------------
@@ -619,7 +622,10 @@ const Sound = {
     const u = me();
     const v = u ? u.settings.sfx : 0.5;
     if (!v || !this.ensure()) return;
-    const seq = { coin: [988, 1319], stamp: [392, 523, 784], pull: [523, 659, 784], legend: [523, 659, 784, 1047, 1319, 1568], ok: [660, 880], water: [880, 660, 520], tick: [1200] }[kind] || [660];
+    const seq = { coin: [988, 1319], stamp: [392, 523, 784], pull: [523, 659, 784], legend: [523, 659, 784, 1047, 1319, 1568], ok: [660, 880], water: [880, 660, 520], tick: [1200],
+      // 도트 연출(연출_기획.md): 문 열림·카드 뒤집기·등급·전설 컷인·지갑 코인·레벨업
+      door: [262, 330, 392, 523], flip: [1047], 'rank-rare': [659, 988], 'rank-epic': [587, 880, 1175], 'legend-cut': [392, 523, 659, 784, 1047, 1319, 1568, 2093],
+      'coin-fly': [1568, 2093], lvup: [523, 659, 784, 1047, 784, 1047] }[kind] || [660];
     seq.forEach((f, i) => this.tone(f, this.ctx.currentTime + i * 0.085, 0.18, 0.2 * v));
   },
   syncBgm() {
@@ -690,6 +696,7 @@ function runLoader() {
       try { render(); } catch (e) { console.error(e); }   // 로딩창 뒤 화면: 홈 3D 방·시작화면 3D를 이제 켜요
     }, 450);
   };
+  if (!use3d && typeof PFX !== 'undefined') PFX.loader2d(sprite, el.querySelector('.loader-bar')); // 2D면 도트 고양이·도트 막대
   if (use3d) {
     loadIntro3d().then(m => {
       intro = m;
@@ -746,10 +753,16 @@ function appBar(u) {
   return `<div class="appbar">
     <div class="appbar-left">
       <button class="me-btn" data-nav="me" aria-label="내 정보">${catAvatar(progressOf(u).stage)}</button>
+      ${lvChip(u)}
       ${fsButton()}
     </div>
     ${wallet(u)}
   </div>`;
+}
+/** 상단 바 레벨·경험치 (UI 개선 2026-12-16, 포켓캠프 HUD: 위 왼쪽 레벨, 오른쪽 재화. 스크롤해도 위에 붙어 있어요) */
+function lvChip(u) {
+  const L = levelInfo(u.exp);
+  return `<button type="button" class="lv-chip" data-nav="me" aria-label="레벨 ${L.level}, ${L.title.name}, 경험치 ${L.cur} / ${L.need}. 내 정보로 가기"><b class="num" aria-hidden="true">Lv.${L.level}</b><span class="lv-bar" aria-hidden="true"><i style="width:${Math.min(100, (L.cur / L.need) * 100)}%"></i></span></button>`;
 }
 function subHead(title, sub, back = 'home') {
   return `<header class="page-head sub">
@@ -809,6 +822,7 @@ function roomHTML(u, p, pop) {
       ${fguest && ws !== 'out' ? `<button class="room-friend" data-action="friend-open" data-id="${fguest.id}" data-room="1" aria-label="놀러 온 친구 고양이: ${fguest.nick}네 ${fguest.cat}">${catSVG(fguest.stage, { skin: skinById(fguest.skin) })}</button>` : ''}
       ${ws === 'back' ? '<button class="room-gift" data-nav="walk" aria-label="산책 선물 받기">🎁</button>' : ''}
       ${mine ? careCardHTML(u) : ''}
+      ${mine ? roomQuickHTML(u) : ''}
       ${mine && ws !== 'out' ? careRingHTML(u) : ''}
     </div>`;
 }
@@ -903,7 +917,7 @@ function todayCard(u) {
     row({ emoji: '🐾', title: '산책', attrs: 'data-nav="walk"', ...w });
   }
   // 물
-  row({ done: water >= WATER_GOAL, emoji: '💧', title: `물 ${WATER_GOAL}잔`, sub: `${water} / ${WATER_GOAL}잔`, bar: [Math.min(water, WATER_GOAL), WATER_GOAL], attrs: 'data-nav="record"' });
+  row({ done: water >= WATER_GOAL, emoji: '💧', title: `물 ${WATER_GOAL}잔`, sub: `${water} / ${WATER_GOAL}잔`, bar: [Math.min(water, WATER_GOAL), WATER_GOAL], attrs: 'data-action="go-card" data-to="record" data-sel=".water-card" data-today="1"' });
   // 퀘스트
   const dDone = daily.filter(r => r.done).length;
   row({ done: daily.length > 0 && dDone === daily.length, emoji: '📜', title: '오늘의 퀘스트', sub: `${dDone} / ${daily.length} 완료`, attrs: 'data-nav="quest"', pill: claim ? `받기 ${claim}` : '', dot: claim > 0 });
@@ -914,14 +928,68 @@ function todayCard(u) {
     <ul class="todo-list">${rows.map(r => `<li><button class="todo${r.done ? ' done' : ''}" ${r.attrs}>
       <span class="td-icon" aria-hidden="true">${r.done ? '✓' : r.emoji}</span>
       <span class="td-main"><b>${r.title}</b><span class="td-sub">${r.sub}</span>${r.bar && !r.done ? progressBar(r.bar[0], r.bar[1], r.title) : ''}</span>
-      ${r.pill ? `<span class="td-pill${r.dot ? ' hot' : ''}">${r.pill}</span>` : r.done ? '' : '<span class="td-go" aria-hidden="true">›</span>'}
+      ${r.pill ? `<span class="td-pill${r.dot ? ' hot' : ''}">${r.pill}</span>` : r.done ? '' : '<span class="td-go" aria-hidden="true">출발 ›</span>'}
       ${r.dot ? '<i class="sc-dot" aria-label="받을 보상 있음"></i>' : ''}
     </button></li>`).join('')}</ul>
   </section>`;
 }
-/* 냥이 방 아래 도감 버튼 (UI 개선 3단계: 홈 바로가기 대신 방에서 들어가요. 산책이 열리면 보여요) */
+/* 냥이 방 옆 세로 바로가기 (UI 개선 2026-12-16, 포켓캠프 HUD의 좌우 퀵 아이콘)
+   - 왼쪽: 🎁 모아 받기 (받을 것이 있을 때만) · 오른쪽 세로줄: 퀘스트 · 일기 · 꾸미기 · 도감
+   - 돌봄 버튼이 펼쳐지면 겹치지 않게 숨겨요 */
+function roomQuickHTML(u) {
+  if (state.careOpen) return '';
+  const n = claimAllJobs(u).length, q = claimableCount(u), nw = decorDefs(u).length ? decorNew(u) : 0;
+  const b = (attrs, emoji, label, badge) => `<button type="button" class="rq-btn" ${attrs} title="${label}" aria-label="${label}${badge ? `, ${badge}개` : ''}"><span aria-hidden="true">${emoji}</span>${badge ? `<i class="rq-badge num" aria-hidden="true">${badge}</i>` : ''}</button>`;
+  return `${n ? `<button type="button" class="room-claim" data-action="claim-all" aria-label="받을 보상 ${n}개 모아 받기"><span aria-hidden="true">🎁</span><b>모아 받기</b><i class="rq-badge num" aria-hidden="true">${n}</i></button>` : ''}
+    <div class="room-quick" role="group" aria-label="바로가기">
+      ${b('data-nav="quest"', '📜', '퀘스트', q)}
+      ${b('data-action="go-card" data-to="record" data-sel=".diary-card" data-today="1"', '📖', '일기', 0)}
+      ${decorDefs(u).length ? b('data-action="room-edit"', '🪑', '꾸미기', nw) : ''}
+      ${roomDexBtn(u)}
+    </div>`;
+}
+/** 한 번에 받을 수 있는 것 (출석 도장 · 퀘스트 · 월정액 오늘 몫 · 산책 선물). 각각 원래 버튼 동작을 그대로 불러요(서버 계정도 같은 길) */
+function claimAllJobs(u) {
+  const jobs = [];
+  if (!attendedToday(u)) jobs.push({ act: 'check-in', data: {}, label: '🐾 출석 도장' });
+  const q = questRows(u);
+  ['daily', 'weekly'].forEach(kind => q[kind].filter(r => r.ok && !r.done).forEach(r => jobs.push({ act: 'claim-quest', data: { kind, id: r.id }, label: `📜 ${r.title}` })));
+  if (monthlyClaimable(u)) jobs.push({ act: 'claim-monthly', data: {}, label: '🌙 월정액 오늘 몫' });
+  if (isOpen(u, 'walk') && walkDone(u)) jobs.push({ act: 'walk-claim', data: {}, label: '🐾 산책 선물' });
+  return jobs;
+}
+/** 모아 받기: 하나씩 받는 동안 알림·창은 잠깐 끄고, 끝나면 늘어난 재화·경험치를 한 창에 보여줘요 */
+async function claimAll() {
+  const u0 = me(), jobs = claimAllJobs(u0);
+  if (!jobs.length) return;
+  const keys = Object.keys(CURRENCY), before = Object.fromEntries(keys.map(k => [k, u0[k] || 0])), exp0 = u0.exp, lv0 = levelInfo(u0.exp).level;
+  const o = { toast, openModal, confetti, play: Sound.play };
+  toast = () => {}; openModal = () => {}; confetti = () => {}; Sound.play = () => {};
+  const done = [];
+  try {
+    for (const j of jobs) {
+      try { await actions[j.act]({ dataset: j.data }); done.push(j.label); } catch (e) { console.warn('모아 받기:', j.act, e); }
+    }
+  } finally { toast = o.toast; openModal = o.openModal; confetti = o.confetti; Sound.play = o.play; }
+  const u = me();
+  const gains = keys.map(k => [k, (u[k] || 0) - before[k]]).filter(([, d]) => d > 0).map(([k, d]) => `${CURRENCY[k].icon} ${CURRENCY[k].name} +${fmtInt(d)}`);
+  if (u.exp > exp0) gains.push(`경험치 +${fmtInt(u.exp - exp0)}`);
+  const lv = levelInfo(u.exp).level;
+  saveDB(); render();
+  if (typeof PFX !== 'undefined') PFX.gain('coin', 10); else bumpCoin();
+  Sound.play('legend'); confetti(30);
+  openModal(`<div class="modal-art">🎁</div>
+    <h3>모아 받았어요!</h3>
+    <ul class="got-list">${done.map(d => `<li>${d}</li>`).join('')}</ul>
+    ${gains.length ? `<p class="claim-sum">${gains.join(' · ')}</p>` : ''}
+    ${lv > lv0 ? `<p class="small">레벨이 <b>Lv.${lv}</b>(으)로 올랐어요 🎉</p>` : ''}
+    ${done.length < jobs.length ? '<p class="small muted">일부는 받지 못했어요. 잠시 뒤 다시 눌러 주세요</p>' : ''}
+    <div class="modal-actions"><button class="btn btn-primary" data-action="close-modal">좋아요</button></div>`);
+}
+/* 냥이 방 아래 도감 버튼 (UI 개선 3단계: 홈 바로가기 대신 방에서 들어가요. 산책이 열리면 보여요)
+   2026-12-16: 방 옆 세로 바로가기(roomQuickHTML)의 한 칸이 됐어요 */
 function roomDexBtn(u) {
-  return isOpen(u, 'walk') ? `<button class="btn btn-ghost btn-sm room-dex" data-nav="dex">🗂️ 도감 <span class="num">${Object.keys(u.dex).length}/${GUESTS.length}</span></button>` : '';
+  return isOpen(u, 'walk') ? `<button type="button" class="rq-btn room-dex" data-nav="dex" title="도감" aria-label="손님 도감, ${Object.keys(u.dex).length} / ${GUESTS.length}"><span aria-hidden="true">🗂️</span></button>` : '';
 }
 
 /* ---------------------------------------------------------
@@ -1002,8 +1070,20 @@ function questList(rows, kind) {
     ${r.done ? '<span class="q-state">완료 ✓</span>'
       : r.ok ? `<button class="btn btn-primary btn-sm" data-action="claim-quest" data-kind="${kind}" data-id="${r.id}">받기</button>`
       : r.self ? '<button class="btn btn-secondary btn-sm" data-action="rest-stretch">했어요</button>'
-      : '<span class="q-state muted">진행 중</span>'}
+      : questGoBtn(r)}
   </li>`).join('')}</ul>`;
+}
+/** 진행 중인 퀘스트에 '출발!' 버튼 하나 — 누르면 할 수 있는 화면(카드)으로 바로 가요 (포켓캠프 리뷰: '물고기를 잡자 · 출발') */
+const QUEST_GO = {
+  exMin: { to: 'exercise', say: '운동하러 가자' }, kcal: { to: 'exercise', say: '운동하러 가자' }, exDays: { to: 'exercise', say: '운동하러 가자' },
+  exInMin: { to: 'exercise', say: '실내 운동하러 가자' }, exOutMin: { to: 'exercise', say: '밖에 걸으러 가자' },
+  water: { to: 'record', sel: '.water-card', say: '물 마시러 가자' }, meals: { to: 'record', sel: '.meal-card', say: '식단 남기러 가자' },
+  diary: { to: 'record', sel: '.diary-card', say: '일기 쓰러 가자' }, appActions: { to: 'record', say: '기록하러 가자' },
+};
+function questGoBtn(r) {
+  const g = QUEST_GO[r.metric];
+  if (!g) return '<span class="q-state muted">진행 중</span>';
+  return `<button class="btn btn-secondary btn-sm q-go" data-action="go-card" data-to="${g.to}"${g.sel ? ` data-sel="${g.sel}"` : ''} data-today="1" aria-label="${g.say} · 출발">출발!</button>`;
 }
 function attendCard(u) {
   const today = dayKey(), [y, m] = today.split('-').map(Number);
@@ -1180,7 +1260,7 @@ function viewRecord(u) {
       <span class="small muted">식사 ${meals.length}번${eaten ? ` · 약 ${fmtInt(eaten)}kcal` : ''} · 물 ${water}잔 · 운동 ${exMin}분${!isToday && weights.length ? ` · 체중 ${fmtKg(weights[weights.length - 1].w)}kg` : ''}</span>
     </div>
   </section>
-  <section class="card">
+  <section class="card meal-card">
     <div class="card-head"><h3>식단</h3>${isToday ? '<span class="small muted">편한 방법으로 기록해요</span>' : ''}</div>
     ${isToday ? `<div class="meal-quick">${Object.entries(MEAL_TAGS).map(([t, m]) => `<button class="meal-btn tag-${t}" data-action="meal-quick" data-tag="${t}"><span aria-hidden="true">${m.emoji}</span>${m.name}</button>`).join('')}</div>
     <div class="meal-more">
@@ -1209,7 +1289,7 @@ function viewRecord(u) {
     ${workouts.length ? workoutList(workouts.slice().reverse())
       : `<p class="empty">${isToday ? '오늘은 아직 운동 전이에요.' : '이날은 운동 기록이 없어요.'}</p>${isToday ? '<button class="btn btn-ghost btn-block" data-nav="exercise">🏃 운동하러 가기</button>' : ''}`}
   </section>
-  <section class="card">
+  <section class="card diary-card">
     <div class="card-head"><h3>일기</h3>${isToday ? '<button class="btn btn-primary btn-sm" data-action="diary-new">✏️ 쓰기</button>' : ''}</div>
     ${diaries.length ? `<ul class="diary-list">${diaries.map(d => `<li>
       <div class="d-head"><span class="li-sub">${fmtDateTime(d.t)}</span><span class="d-stickers">${(d.stickers || []).map(id => (STICKERS.find(s => s.id === id) || {}).emoji || '').join('')}</span></div>
@@ -1230,6 +1310,7 @@ function viewDream(u) {
     : tab === 'deco' ? '꿈에서 얻은 모습과 방 물건을 골라요' : '운동하고 잠든 헬냥이는 꿈속에서 다른 모습이 돼요';
   return `${appBar(u)}
   <header class="page-head"><div><h2>꿈</h2><p>${sub}</p></div></header>
+  ${tab === 'exchange' ? '' : exchangeBanner(u)}
   ${segTabs('dreamTab', [['gacha', '꿈 뽑기'], ['deco', '꾸미기'], ['shop', '상점'], ['exchange', isOpen(u, 'exchange') ? '교환소' : '🔒 교환소']], tab)}
   ${body}`;
 }
@@ -1321,6 +1402,16 @@ function decoHTML(u) {
   ${inventoryCard(u)}`;
 }
 /* 보관함 칸(inventoryCard)은 71번부터 decor.js 에 있어요 */
+/** 꿈 탭 위 교환소 상시 배너 (UI 개선 2026-12-16, 포켓캠프 컴플리트의 '상시 카탈로그 직교환'): 무료 재화로 얻는 길을 먼저 보여줘요 */
+function exchangeBanner(u) {
+  if (!isOpen(u, 'exchange')) return `<p class="ex-banner locked small">🔒 교환소는 ${lockText('exchange')} · 그때까지 꿈조각 ✧${fmtInt(u.shards)}개는 모아 둬요</p>`;
+  const can = [...SKINS, ...BACKGROUNDS].filter(x => x.rank && !owns(u, x) && !['unreleased', 'paid-only'].includes(limitedPhase(x)) && u.shards >= shardPriceOf(x)).length;
+  return `<button type="button" class="ex-banner" data-action="set-tab" data-key="dreamTab" data-tab="exchange">
+    <span class="exb-art" aria-hidden="true">✧</span>
+    <span class="exb-main"><b>교환소 · 꿈조각으로 바로 바꾸기</b><span class="small">${can ? `지금 꿈조각 ${fmtInt(u.shards)}개로 <b class="num">${can}</b>개를 바꿀 수 있어요` : `꿈조각 ${fmtInt(u.shards)}개 · 뽑기 중복이 꿈조각이 돼요`}</span></span>
+    <span class="exb-go" aria-hidden="true">›</span>
+  </button>`;
+}
 function exchangeHTML(u) {
   const items = [...SKINS, ...BACKGROUNDS].filter(x => x.rank && !owns(u, x));
   const row = x => {
@@ -1413,6 +1504,12 @@ function passShopHTML(u) {
 /* ---------------------------------------------------------
    F22. 화면: 설정 (16번 설정창, 8번 BMI 표시 방식)
    --------------------------------------------------------- */
+/* 도트 연출 설정 (연출_기획.md 4절): 뽑기 연출 짧게 · 연출 줄이기 */
+function fxRows(u) {
+  const s = u.settings, rm = typeof reducedMotion === 'function' && reducedMotion();
+  return `<label class="switch-row" style="margin-top:14px"><span><b>뽑기 연출 짧게</b><span class="small muted">꿈속 문이 열리는 뽑기 연출을 1초로 줄여요.</span></span><input type="checkbox" class="switch" data-change="pull-short"${s.pullShort ? ' checked' : ''}></label>
+    <label class="switch-row" style="margin-top:14px"><span><b>연출 줄이기</b><span class="small muted">반짝이·흔들림·화면 전환 효과를 끄고 결과만 보여 줘요. 진동도 꺼져요.</span>${rm ? '<span class="small wx-status">기기의 \'움직임 줄이기\'가 켜져 있어서 지금도 줄여서 보여 줘요.</span>' : ''}</span><input type="checkbox" class="switch" data-change="fx-less"${s.fxLess ? ' checked' : ''}></label>`;
+}
 function viewSettings(u) {
   const s = u.settings;
   const mode = (id, label, sub) => `<button class="opt${s.bmiMode === id ? ' on' : ''}" data-action="set-bmi-mode" data-mode="${id}" aria-pressed="${s.bmiMode === id}"><b>${label}</b><span>${sub}</span></button>`;
@@ -1441,6 +1538,7 @@ function viewSettings(u) {
     ${fullscreenRow()}
     ${weatherRow()}
     ${view3dRow()}
+    ${fxRows(u)}
   </section>
   <section class="card">
     <div class="card-head"><h3>몸 정보 보여주기</h3></div>
@@ -1475,6 +1573,19 @@ function viewSettings(u) {
 /* ---------------------------------------------------------
    F23. 모달 조각
    --------------------------------------------------------- */
+/** 뽑기 결과 칸의 '바로 입기·바꾸기' 버튼 (포켓캠프 리뷰: 뽑은 옷을 바로 입어 보는 재미). 결과창은 닫지 않아요. */
+function pullWearBtn(item) {
+  const u = me(), skin = item.cat === 'skin';
+  const on = skin ? u.skin === item.id : u.bg === item.id;
+  const label = skin ? '입기' : '바꾸기';
+  return `<button class="btn pc-wear${on ? ' on' : ''}" data-action="${skin ? 'equip-skin' : 'equip-bg'}" data-id="${item.id}" data-keep="1" data-label="${label}"${on ? ' disabled' : ''}>${on ? '사용 중' : label}</button>`;
+}
+/** 결과창을 연 채로 장착했을 때 버튼 표시만 바꿔요 */
+function markPullWear(el) {
+  const act = el.dataset.action;
+  document.querySelectorAll(`.pc-wear[data-action="${act}"]`).forEach(b => { b.disabled = false; b.classList.remove('on'); b.textContent = b.dataset.label; });
+  document.querySelectorAll(`.pc-wear[data-action="${act}"][data-id="${el.dataset.id}"]`).forEach(b => { b.disabled = true; b.classList.add('on'); b.textContent = '사용 중'; });
+}
 function pullResultHTML(results, type) {
   const best = results.reduce((a, r) => (RANK_ORDER.indexOf(r.item.rank) > RANK_ORDER.indexOf(a) ? r.item.rank : a), 'normal');
   return `<h3>${best === 'legend' ? '✨ 특별한 꿈을 꿨어요! ✨' : '꿈에서 깼어요'}</h3>
@@ -1483,6 +1594,7 @@ function pullResultHTML(results, type) {
       ${rankBadge(r.item.rank)}
       <b>${r.item.name}</b>
       <span class="pc-note">${r.dup ? `중복 → ${CURRENCY[r.cur].icon}${r.refund}` : '<span class="new">NEW</span>'}${r.pityHit ? ' · 천장' : ''}</span>
+      ${pullWearBtn(r.item)}
     </div>`).join('')}</div>
     <div class="modal-actions two">
       <button class="btn btn-ghost" data-action="close-modal">확인</button>
@@ -1497,7 +1609,7 @@ function pullResultHTML(results, type) {
 function afterGain(msg, sound = 'coin') {
   saveDB();
   render();
-  bumpCoin();
+  if (typeof PFX !== 'undefined') PFX.gain(); else bumpCoin(); // 누른 곳에서 도트 코인이 지갑으로 날아가요
   Sound.play(sound);
   if (msg) toast(msg);
 }
@@ -1520,8 +1632,10 @@ function fakePay(title, price, desc, onPaid) {
 
 const featureActions = {
   'set-tab': el => { state[el.dataset.key] = el.dataset.tab; render(); },
+  'claim-all': () => claimAll(),
   'go-card': el => { // 다른 화면으로 가서 그 화면의 카드 하나로 스크롤해요 (내 정보 메뉴)
     const sel = el.dataset.sel;
+    if (el.dataset.today) state.recDay = null; // 퀘스트 '출발!'은 오늘 기록으로 가요
     go(el.dataset.to);
     setTimeout(() => { const t = sel && document.querySelector(sel); if (t) t.scrollIntoView({ block: 'start', behavior: 'smooth' }); }, 80);
   },
@@ -1546,12 +1660,14 @@ const featureActions = {
     saveDB(); render(); bumpCoin();
     Sound.play('stamp');
     confetti(26);
-    openModal(`<div class="modal-art stamp-pop">🐾</div>
+    const pfxOn = typeof PFX !== 'undefined' && PFX.ready && !PFX.reduced();
+    openModal(`${pfxOn ? '<div class="modal-art pfx-stamp" role="img" aria-label="발바닥 도장"><i></i></div>' : '<div class="modal-art stamp-pop">🐾</div>'}
       <h3>출석 도장 쾅!</h3>
       <p>연속 <b>${r.streak}</b>일 · 이번 달 <b>${r.monthCount}</b>일째</p>
       ${r.notes.map(n => `<p class="small">${n}</p>`).join('')}
       <ul class="got-list">${r.got.map(g => `<li>${g}</li>`).join('')}</ul>
       <div class="modal-actions"><button class="btn btn-primary" data-action="close-modal">좋아요</button></div>`);
+    if (pfxOn) PFX.stampPlay();
   },
 
   'claim-quest': el => {
@@ -1637,6 +1753,15 @@ const featureActions = {
     saveDB();
     const legend = results.some(r => r.item.rank === 'legend');
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    // 도트 연출(pixel-fx.js): 꿈속 문 열기 → 결과 창. 결과는 위에서 이미 저장했어요(중간에 넘겨도 안전)
+    if (typeof PFX !== 'undefined' && PFX.ready) {
+      PFX.dream({ results, type, onDone: () => {
+        openModal(pullResultHTML(results, type));
+        if (legend) { confetti(90); Sound.play('legend'); }
+        render();
+      } });
+      return;
+    }
     Sound.play('pull');
     openModal(`<div class="capsule-machine${legend ? ' gold' : ''}" aria-label="꿈을 꾸는 중"><span class="capsule"></span><span class="zzz">Z z z</span></div><h3>헬냥이가 꿈을 꾸는 중…</h3><p class="small muted">${type === 'limited' ? '구름담요를 덮고 잠들었어요' : '스르륵 잠들었어요'}</p>`);
     setTimeout(() => {
@@ -1695,14 +1820,14 @@ const featureActions = {
     const u = me(), s = skinById(el.dataset.id);
     if (!s || !owns(u, s)) return;
     u.skin = s.id;
-    closeModal(); saveDB(); render(); Sound.play('ok');
+    if (el.dataset.keep) markPullWear(el); else closeModal(); saveDB(); render(); Sound.play('ok');
     toast(`${s.name}(으)로 갈아입었어요`);
   },
   'equip-bg': el => {
     const u = me(), id = el.dataset.id;
     if (id !== 'auto' && !owns(u, bgById(id))) return;
     u.bg = id;
-    closeModal(); saveDB(); render(); Sound.play('ok');
+    if (el.dataset.keep) markPullWear(el); else closeModal(); saveDB(); render(); Sound.play('ok');
     toast(id === 'auto' ? '계절에 맞춰 배경이 바뀌어요' : `배경을 '${bgById(id).name}'(으)로 바꿨어요`);
   },
 
@@ -3159,3 +3284,9 @@ document.addEventListener('toggle', e => {
   if (d.matches('[data-attend-more]')) state.attendOpen = d.open;
   else if (d.matches('[data-weight-table]')) state.weightOpen = d.open;
 }, true);
+
+/* 도트 연출 설정 바꾸기 (fxRows 짝) — featureChanges 가 만들어진 뒤라 맨 아래에 둬요 */
+Object.assign(featureChanges, {
+  'pull-short': el => { const u = me(); u.settings.pullShort = el.checked; saveDB(); render(); },
+  'fx-less': el => { const u = me(); u.settings.fxLess = el.checked; saveDB(); render(); if (!el.checked && typeof PFX !== 'undefined') PFX.rain(16); },
+});

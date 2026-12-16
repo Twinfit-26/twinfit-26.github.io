@@ -43,6 +43,11 @@ function decorDefs(u) {
 }
 const decorMap = u => Object.fromEntries(decorDefs(u).map(d => [d.key, d]));
 const decorCounts = u => Object.fromEntries(decorDefs(u).map(d => [d.key, d.n]));
+/** 냥이 방(2D)에 놓인 가구 그림: 3/4 시점 도트 (web/tools/pixel_room.py → assets/pixel/room/item-*.png, 2026-12-16).
+ *  상점·보관함은 예전 그림(itemArt) 그대로, 3D 방은 cat3d가 따로 그려요. 목록에 없는 가구는 예전 그림을 써요 */
+const PIXEL_ROOM_ITEMS = ['toy', 'milk', 'ball', 'gold', 'plant', 'frame'];
+const hasPixelItem = it => PIXEL_ROOM_ITEMS.includes(it.id);
+const roomItemArt = it => hasPixelItem(it) ? `<img class="px-item" src="assets/pixel/room/item-${it.id}.png" alt="">` : itemArt(it);
 function decorArt(d) {
   if (d.item) return itemArt(d.item);
   return `<span class="emoji${d.hard ? ' hard' : ''}" aria-hidden="true">${d.emoji}</span>`;
@@ -254,8 +259,8 @@ function decorRoomHTML(u, editing, is3d) {
     if (!d) return '';
     const pos = is3d && rects[i] ? ` style="${handleStyle(rects[i])}"` : p.x != null ? ` style="left:${p.x}%;top:${p.y}%;right:auto;bottom:auto"` : '';
     const it = d.item;
-    const cls = it ? `room-item slot-${it.slot}${!editing && it.moves ? ' moves' : ''}${blendCls(ASSETS.item[it.id])}` : `room-deco deco-${d.kind}${d.hard ? ' hard' : ''}`;
-    const inner = it ? itemArt(it) : `<span class="emoji" aria-hidden="true">${d.emoji}</span>`;
+    const cls = it ? `room-item slot-${it.slot}${!editing && it.moves ? ' moves' : ''}${hasPixelItem(it) ? '' : blendCls(ASSETS.item[it.id])}` : `room-deco deco-${d.kind}${d.hard ? ' hard' : ''}`;
+    const inner = it ? roomItemArt(it) : `<span class="emoji" aria-hidden="true">${d.emoji}</span>`;
     return editing
       ? `<div class="${cls}" data-drag="${i}" tabindex="0" role="button" aria-label="${esc(d.name)}. 끌거나 화살표 키로 옮기고, Delete 키로 보관함에 넣어요"${pos}>${inner}<button type="button" class="deco-x" data-action="deco-store" data-i="${i}" aria-label="${esc(d.name)} 보관함에 넣기">✕</button></div>`
       : `<div class="${cls}"${pos} title="${esc(d.name)}">${inner}</div>`;
@@ -264,12 +269,12 @@ function decorRoomHTML(u, editing, is3d) {
 /** 방 아래 도구 줄 (홈). 꾸미는 중이면 보관함 시트까지 */
 function roomEditBar(u) {
   const defs = decorDefs(u);
-  if (!defs.length) return `${roomDexBtn(u) ? `<div class="room-tools">${roomDexBtn(u)}</div>` : ''}<p class="room-empty">상점에서 산 물건은 보관함에 들어가요. '꾸미기'로 냥이 방에 놓으면 손님이 놀러 와요</p>`;
+  // 2026-12-16: 꾸미기·도감 버튼은 방 옆 세로 바로가기(features.js roomQuickHTML)로 옮겼어요. 여기엔 칸 수만 남겨요
+  if (!defs.length) return `<p class="room-empty">상점에서 산 물건은 보관함에 들어가요. '꾸미기'로 냥이 방에 놓으면 손님이 놀러 와요</p>`;
   const n = placedOf(u).length, cap = roomCap(u);
   if (!state.roomEdit) {
     const nw = decorNew(u);
-    return `<div class="room-tools">${roomDexBtn(u)}<span class="room-cap small muted num">방 ${n}/${cap}칸</span>
-      <button class="btn btn-ghost btn-sm" data-action="room-edit">🪑 꾸미기${nw ? ` <span class="new-dot num" aria-hidden="true">${nw}</span><span class="sr-only">, 새 물건 ${nw}개</span>` : ''}</button></div>`;
+    return `<div class="room-tools"><span class="room-cap small muted num">방 ${n}/${cap}칸${nw ? ` · 새 물건 ${nw}개 (방 옆 🪑 꾸미기)` : ''}</span></div>`;
   }
   return `<div class="room-tools editing"><span class="small muted">끌어서 옮기고, ✕를 누르거나 아래 보관함으로 끌면 넣어요</span>
     <button class="btn btn-ghost btn-sm" data-action="deco-store-all"${n ? '' : ' disabled'}>모두 넣기</button>

@@ -1,0 +1,59 @@
+/* =========================================================
+   냥이 방 2D 도트 (2026-12-16) — 3/4 시점 입체 도트 배경·물건
+   - 그림: assets/pixel/room/bg-<배경id>.png (200×165, 1배) · item-<id>.png
+     만드는 법: python web/tools/pixel_room.py  (배경 + 물건 전부, 'items' 만 주면 물건만)
+   - 3D 방(.room.is3d)은 건드리지 않아요. 2D일 때만 덮어써요.
+   - 창 유리(.window)·창살은 CSS로 그려서 날씨(weather.js)가 하늘을 바꿀 수 있어요.
+     유리 칸 좌표는 pixel_room.py 의 GLASS (120,17)~(158,47) 와 같아야 해요.
+   - 선반은 그림에 그려 넣었어요(.shelf 숨김). 선반·창턱 물건 자리도 그림에 맞춰 옮겨요.
+   ========================================================= */
+.room:not(.is3d) {
+  background: url(assets/pixel/room/bg-room.png) 0 0 / 100% 100% no-repeat;
+  image-rendering: pixelated;
+}
+/* 고양이·손님 등 다른 그림은 원래대로 (도트 그림은 각자 pixelated 를 걸어요) */
+.room:not(.is3d) > * { image-rendering: auto; }
+.room.bg-spring:not(.is3d)  { background-image: url(assets/pixel/room/bg-spring.png); }
+.room.bg-summer:not(.is3d)  { background-image: url(assets/pixel/room/bg-summer.png); }
+.room.bg-autumn:not(.is3d)  { background-image: url(assets/pixel/room/bg-autumn.png); }
+.room.bg-winter:not(.is3d)  { background-image: url(assets/pixel/room/bg-winter.png); }
+.room.bg-beach:not(.is3d)   { background-image: url(assets/pixel/room/bg-beach.png); }
+.room.bg-forest:not(.is3d)  { background-image: url(assets/pixel/room/bg-forest.png); }
+.room.bg-starry:not(.is3d)  { background-image: url(assets/pixel/room/bg-starry.png); }
+.room.bg-aurora:not(.is3d)  { background-image: url(assets/pixel/room/bg-aurora.png); }
+.room.bg-lantern:not(.is3d) { background-image: url(assets/pixel/room/bg-lantern.png); }
+.room.bg-cloud:not(.is3d)   { background-image: url(assets/pixel/room/bg-cloud.png); }
+.room.bg-candy:not(.is3d)   { background-image: url(assets/pixel/room/bg-candy.png); }
+
+/* 창 유리: 그림 속 창틀 안쪽에 딱 맞춰요. 하늘은 3단 띠 (날씨가 켜지면 weather 쪽 하늘) */
+.room:not(.is3d) > .window {
+  left: 60%; right: auto; top: 10.303%; width: 19.5%; height: 18.788%; aspect-ratio: auto;
+  border-radius: 0; box-shadow: none; opacity: 1;
+}
+.room:not(.is3d) > .window::before { width: 5.13%; background: var(--px-muntin, #E2DDE6); }
+.room:not(.is3d) > .window::after { height: 6.45%; background: var(--px-muntin, #E2DDE6); }
+.room.bg-room    { --sky: linear-gradient(#9CD6FF 0 34%, #BFE6FF 34% 68%, #DEF3FF 68%); }
+.room.bg-spring  { --sky: linear-gradient(#FFC2D4 0 34%, #FFDCE6 34% 68%, #EAF6FF 68%); }
+.room.bg-summer  { --sky: linear-gradient(#6CC4FF 0 34%, #A8DEFF 34% 68%, #D6F2FF 68%); }
+.room.bg-autumn  { --sky: linear-gradient(#FFB36E 0 34%, #FFD09A 34% 68%, #FFEBD0 68%); }
+.room.bg-winter  { --sky: linear-gradient(#A6C0E6 0 34%, #C8D9F0 34% 68%, #EEF5FF 68%); }
+.room.bg-beach   { --sky: linear-gradient(#4FC8E2 0 34%, #8EE0EE 34% 68%, #C8F3F7 68%); }
+.room.bg-forest  { --sky: linear-gradient(#7FC77E 0 34%, #ACDCA6 34% 68%, #DDF3D6 68%); --px-muntin: #B58653; }
+.room.bg-starry  { --sky: linear-gradient(#141846 0 34%, #252A60 34% 68%, #3A3F7A 68%); --px-muntin: #8B87BD; }
+.room.bg-aurora  { --sky: linear-gradient(#3B6FD1 0 34%, #4BA9C4 34% 68%, #5BE3B4 68%); }
+.room.bg-lantern { --sky: linear-gradient(#22142C 0 34%, #3D2140 34% 68%, #5A2E4A 68%); --px-muntin: #B0413A; }
+.room.bg-cloud   { --sky: linear-gradient(#A9CBFF 0 34%, #CFE1FF 34% 68%, #FFFFFF 68%); }
+.room.bg-candy   { --sky: linear-gradient(#FFB7D9 0 34%, #E2D4F2 34% 68%, #C4F1FF 68%); }
+
+/* 선반은 그림에 있어요 */
+.room:not(.is3d) > .shelf { display: none; }
+
+/* 방 물건 도트 그림 */
+.room:not(.is3d) .room-item img.px-item { image-rendering: pixelated; }
+.room:not(.is3d) > .room-item.slot-shelf { right: auto; left: 17%; bottom: 54.8%; }  /* 선반 윗면 */
+.room:not(.is3d) > .room-item.slot-sill { right: auto; top: auto; left: 63%; bottom: 65.5%; }  /* 바깥 창턱 */
+
+/* 꿈 뽑기 배너(.banner-art, 16:9)는 방(4:3.3)보다 납작해서, 늘이지 않고 아래쪽(바닥·러그)이 보이게 잘라요.
+   창 유리 칸은 잘린 위쪽에 있어서 배너에서는 숨겨요 */
+.banner-art.room:not(.is3d) { background-size: 100% auto; background-position: 50% 100%; }
+.banner-art.room:not(.is3d) > .window { display: none; }

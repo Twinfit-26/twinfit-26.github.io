@@ -659,7 +659,7 @@ textarea { font: inherit; color: inherit; }
 .td-main .mini-bar { margin-top: 3px; max-width: 180px; }
 .td-pill { flex: none; padding: 5px 11px; border-radius: 999px; font-size: 13px; font-weight: 800; background: var(--primary-soft); color: var(--primary-strong); white-space: nowrap; }
 .td-pill.hot { background: var(--primary); color: #fff; }
-.td-go { flex: none; color: var(--ink-3); font-size: 22px; line-height: 1; padding: 0 4px; }
+.td-go { flex: none; color: var(--primary); font-size: 13px; font-weight: 800; line-height: 1; padding: 6px 10px; border-radius: 999px; background: var(--surface-2); white-space: nowrap; }
 .todo .sc-dot { top: 10px; right: 6px; }
 .home-actions { margin-bottom: 14px; }
 .home-room .room { aspect-ratio: 4 / 2.7; } /* 홈에선 방을 조금 낮춰서 버튼이 첫 화면에 들어오게 */
@@ -1686,7 +1686,7 @@ body.tour-free #tabbar { z-index: 46; }
 .room .cat-btn.fx-pet > * { animation: fx-tilt .9s ease-in-out; transform-origin: 50% 100%; }
 .room .cat-btn.fx-purr > * { animation: fx-rub 1.2s ease-in-out; transform-origin: 50% 100%; }
 .room .cat-btn.fx-play > * { animation: fx-hop .45s ease-in-out 3; transform-origin: 50% 100%; }
-.room .cat-btn.fx-eat > * { animation: fx-eat .35s ease-in-out 4; transform-origin: 50% 100%; }
+.room .cat-btn.fx-eat > *, .room .cat-btn.fx-snack > * { animation: fx-eat .35s ease-in-out 4; transform-origin: 50% 100%; }
 .room .cat-btn.fx-greet > * { animation: fx-greet 1.2s cubic-bezier(.34, 1.56, .64, 1); transform-origin: 50% 100%; }
 @keyframes fx-flinch { 20% { translate: -8% 0; scale: .95 1.03; } 60% { translate: -4% 0; } 100% { translate: 0 0; scale: 1; } }
 @keyframes fx-tilt { 30% { rotate: -6deg; } 70% { rotate: 4deg; } 100% { rotate: 0deg; } }
@@ -1881,3 +1881,33 @@ body.tour-free #tabbar { z-index: 46; }
 .basket-line { margin: 6px 0 0; }
 .basket-cap { margin: 8px 0 0; border-top: 1px dashed var(--line, rgba(0, 0, 0, .08)); padding-top: 6px; }
 .srv-note { margin: 6px 0 0; padding: 8px 10px; border-radius: 10px; background: var(--primary-soft); line-height: 1.5; }
+/* 뽑기 결과: 바로 입기 (UI 개선 2026-12-16) */
+.pull-cell .pc-wear { margin-top: 3px; padding: 3px 10px; min-height: 26px; font-size: 11px; border-radius: 999px; background: var(--primary); color: #fff; }
+.pull-cell .pc-wear.on { background: var(--line, rgba(0,0,0,.08)); color: var(--ink-3); }
+/* 퀘스트 '출발!' (UI 개선 2026-12-16) */
+.quest-list .q-go { white-space: nowrap; }
+
+/* ---------- UI 개선 2026-12-16 (포켓캠프 컴플리트 UI 흐름 PDF 참고) ---------- */
+/* 상단 바 고정: 왼쪽 Lv·경험치, 오른쪽 재화 */
+.appbar { position: sticky; top: 0; z-index: 20; margin: calc(-8px - env(safe-area-inset-top)) -18px 12px; padding: calc(6px + env(safe-area-inset-top)) 18px 6px; background: var(--bg); box-shadow: 0 1px 0 var(--line); }
+.lv-chip { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; min-width: 54px; padding: 4px 8px; border: 0; border-radius: 12px; background: var(--surface); box-shadow: var(--shadow); color: var(--ink); }
+.lv-chip b { font-size: 12px; line-height: 1; }
+.lv-bar { display: block; width: 100%; height: 5px; border-radius: 99px; background: rgba(91, 58, 41, .12); overflow: hidden; }
+.lv-bar i { display: block; height: 100%; border-radius: inherit; background: var(--primary); }
+/* 냥이 방 옆 세로 바로가기 */
+.room-quick { position: absolute; right: 3%; top: 4%; z-index: 4; display: flex; flex-direction: column; gap: 6px; }
+.rq-btn { position: relative; width: 38px; height: 38px; padding: 0; border: 0; border-radius: 50%; display: grid; place-items: center; font-size: 18px; background: rgba(255, 255, 255, .88); box-shadow: 0 2px 8px rgba(91, 58, 41, .16); transition: transform .12s; }
+.rq-btn:active, .room-claim:active { transform: scale(.92); }
+.rq-badge { position: absolute; top: -4px; right: -4px; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 99px; background: var(--primary); color: #fff; font-size: 10px; font-style: normal; font-weight: 800; line-height: 17px; text-align: center; }
+.room-claim { position: absolute; left: 3%; top: calc(4% + 64px); z-index: 4; display: flex; align-items: center; gap: 4px; padding: 7px 12px 7px 9px; border: 0; border-radius: 99px; background: var(--primary); color: #fff; font-size: 13px; box-shadow: 0 3px 10px rgba(226, 101, 44, .35); animation: bump 1.6s ease infinite; }
+.room-claim .rq-badge { background: #fff; color: var(--primary); }
+.room .wx-tag { right: calc(3% + 46px); }
+.claim-sum { margin: 8px 0 0; font-weight: 800; color: var(--primary); }
+/* 꿈 탭 교환소 상시 배너 */
+.ex-banner { display: flex; align-items: center; gap: 10px; width: 100%; margin: 0 0 12px; padding: 10px 14px; border: 0; border-radius: 16px; background: var(--surface); box-shadow: var(--shadow); text-align: left; color: var(--ink); }
+.ex-banner.locked { display: block; background: var(--surface-2); box-shadow: none; color: var(--ink-3); }
+.exb-art { flex: none; width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; font-size: 20px; background: var(--primary-soft); color: var(--primary); }
+.exb-main { flex: 1; display: grid; gap: 2px; }
+.exb-main .small { color: var(--ink-3); }
+.exb-go { color: var(--ink-3); font-size: 22px; }
+@media (prefers-reduced-motion: reduce) { .room-claim { animation: none; } }

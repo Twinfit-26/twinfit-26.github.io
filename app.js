@@ -54,11 +54,12 @@ const STAGES = [
 const ASSET_EXTS = ['webp', 'png', 'jpg', 'jpeg'];
 const ASSETS = {
   cat: [0, 1, 2, 3, 4, 5].map(n => `assets/cat-${n}`),
-  exercise: { walk: 'assets/ex-walk', pilates: 'assets/ex-pilates', hike: 'assets/ex-hike', cycle: 'assets/ex-cycle' },
+  // 2026-12-16 도트: web/tools/pixel_exercise.py 가 만든 입체 도트 고양이. 예전 그림은 'assets/ex-walk' 처럼 pixel/ex/ 를 빼면 돼요.
+  exercise: { walk: 'assets/pixel/ex/ex-walk', pilates: 'assets/pixel/ex/ex-pilates', hike: 'assets/pixel/ex/ex-hike', cycle: 'assets/pixel/ex/ex-cycle' },
   item: { toy: 'assets/item-toy', milk: 'assets/item-milk', ball: 'assets/item-ball', gold: 'assets/item-gold', plant: 'assets/item-plant', frame: 'assets/item-frame' },
   // 운동 중 화면의 동작 시트: 프레임이 가로 한 줄로 이어진 그림 (prepare_images.py의 SHEETS가 만들어요).
   // 있으면 그림 한 장을 흔드는 대신 프레임을 넘겨 실제로 움직여요. 없으면 위 exercise 그림을 써요.
-  motion: { walk: 'assets/ex-walk-sheet', pilates: 'assets/ex-pilates-sheet', hike: 'assets/ex-hike-sheet', cycle: 'assets/ex-cycle-sheet' },
+  motion: { walk: 'assets/pixel/ex/ex-walk-sheet', pilates: 'assets/pixel/ex/ex-pilates-sheet', hike: 'assets/pixel/ex/ex-hike-sheet', cycle: 'assets/pixel/ex/ex-cycle-sheet' },
   // 로그인 화면 로고: 새 그림체 로고(2026-12-13, assets/원본/logo.png → prepare_images.py).
   // 예전 48칸 픽셀아트로 되돌리려면 'assets/pixel/logo-pixel-48-1x'로 바꾸면 돼요(경로에 pixel이 있으면 도트 그대로 키워요).
   logo: 'assets/logo',
@@ -302,6 +303,8 @@ function scheduleRerender() {
 // 기본 스킨일 때만 직접 넣은 이미지를 써요. 다른 스킨은 코드로 그린 그림이에요.
 function catArt(stage, opts = {}) {
   const skin = opts.skin || (me() ? equippedSkin(me()) : null);
+  // 2D 도트 고양이(pixel-cat.js): 기본 스킨이고 시트가 준비됐으면 동작하는 도트 그림을 써요 (방에서는 돌아다녀요)
+  if ((!skin || skin.id === 'basic') && typeof PCat !== 'undefined' && PCat.ready(stage)) return PCat.html(stage, opts);
   const src = (!skin || skin.id === 'basic') ? asset(ASSETS.cat[stage]) : null;
   // opts.full: 간식을 많이 먹은 날 배가 볼록 (그림 이미지는 옆으로 살짝 늘려요)
   return src ? `<img src="${src}"${opts.full ? ' class="full-belly"' : ''} alt="${STAGES[stage].name} 고양이${opts.full ? ' (배가 볼록)' : ''}">` : catSVG(stage, { ...opts, skin });
@@ -309,6 +312,7 @@ function catArt(stage, opts = {}) {
 // 동그란 프로필: 이미지가 있으면 얼굴 쪽을 확대해서 보여줘요
 function catAvatar(stage) {
   const skin = me() ? equippedSkin(me()) : null;
+  if ((!skin || skin.id === 'basic') && typeof PCat !== 'undefined' && PCat.ready(stage)) return PCat.avatar(stage);
   const src = (!skin || skin.id === 'basic') ? asset(ASSETS.cat[stage]) : null;
   return src ? `<img class="avatar-img" src="${src}" alt="">` : catSVG(stage, { crop: true, skin });
 }
@@ -532,6 +536,7 @@ function renderView() {
   el.classList.toggle('no-tabbar', !u);
   if (state.prevView !== state.view) {
     el.style.animation = 'none'; void el.offsetHeight; el.style.animation = '';
+    if (state.prevView && typeof PFX !== 'undefined') PFX.dissolve(el); // 도트 픽셀 디졸브(연출 줄이기면 안 해요)
     window.scrollTo(0, 0);
     state.prevView = state.view;
   }
@@ -1308,6 +1313,8 @@ function nextToast() {
 }
 function confetti(n = 36) {
   if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  // 도트 연출(pixel-fx.js): 도트 별·하트·발바닥이 쏟아져요. 그림을 아직 못 받았거나 '연출 줄이기'면 아래 예전 색종이/없음
+  if (typeof PFX !== 'undefined') { if (PFX.reduced()) return; if (PFX.rain(n)) return; }
   const box = document.createElement('div');
   box.className = 'confetti';
   const colors = ['#E2652C', '#F2A600', '#1E8C70', '#FF8FA3', '#7AB8FF', '#FFC48A'];

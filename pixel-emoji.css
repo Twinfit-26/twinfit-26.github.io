@@ -1,0 +1,8 @@
+/* 자동 생성 (web/tools/pixel_emoji.py) — 손으로 고치지 않기.
+   이모지 → 입체 도트 그림. 글자 이모지는 pixel-emoji.js가 <i class="pxe">로 바꾸고, CSS content 이모지는 아래에서 덮어써요. */
+.pxe { display: inline-block; position: relative; width: 1.2em; height: 1.2em; vertical-align: -.22em; flex: none;
+  background: url(assets/pixel/emoji/sheet.png) 0 0 / 1600% 1200% no-repeat; image-rendering: pixelated; font-style: normal; }
+.pxe-t { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.room .cat-btn.bond-5::after { content: ""; width: 20px; height: 20px; background: url(assets/pixel/emoji/sheet.png) 33.3333% 45.4545% / 1600% 1200% no-repeat; image-rendering: pixelated; }
+.water-cat.drinking::after { content: ""; width: 20px; height: 20px; background: url(assets/pixel/emoji/sheet.png) 73.3333% 45.4545% / 1600% 1200% no-repeat; image-rendering: pixelated; }
+.form-error::before { content: ""; display: inline-block; width: 1.2em; height: 1.2em; vertical-align: -.22em; margin-right: 4px; background: url(assets/pixel/emoji/sheet.png) 66.6667% 0.0000% / 1600% 1200% no-repeat; image-rendering: pixelated; }

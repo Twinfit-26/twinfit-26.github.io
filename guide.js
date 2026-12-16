@@ -67,7 +67,8 @@ const GUIDES = [
   ] },
   // 59·60·52·70번 돌봄·친밀도 (2026-12-13): 홈에 처음부터 있어서 해금 없이, 홈에 들어갈 때 저절로 떠요
   { id: 'care', tab: 'home', name: '돌봄·친밀도', emoji: '💕', view: 'home', steps: [
-    { view: 'home', sel: '.care-card', enter: () => { state.careOpen = false; }, say: '여기가 내 상태다냥! 🍚는 배부른 정도, 얼굴은 기분, 하트는 너와 나의 친밀도다냥. 레벨을 누르면 내 정보로 간다냥.' },
+    { view: 'home', sel: '.care-card', enter: () => { state.careOpen = false; }, say: '여기가 내 상태다냥! 🍚는 배부른 정도, 얼굴은 기분, 하트는 너와 나의 친밀도다냥. 레벨은 맨 위 바에 있고, 누르면 내 정보로 간다냥.' },
+    { view: 'home', sel: '.room-quick', enter: () => { state.careOpen = false; }, say: '방 옆 동그란 버튼으로 퀘스트·일기·꾸미기·도감에 바로 간다냥. 받을 보상이 있으면 방 왼쪽에 🎁 모아 받기가 떠서 한 번에 받을 수 있다냥!' },
     { view: 'home', sel: '.cat-btn', do: true, skipIf: () => state.careOpen || !document.querySelector('.cat-btn'), say: '나를 눌러 보라냥!' },
     { view: 'home', sel: ['.care-ring', '.room-card'], skipIf: () => !document.querySelector('.care-ring'), say: '밥은 네가 식단을 기록하면 나도 같이 먹는다냥. 아침 8시·점심 12시·저녁 6시가 지나면 배가 고파진다냥. 사료·간식은 상점에서 코인으로 사서 줄 수 있고, 쓰다듬거나 장난감으로 놀아 주면 친밀도가 오른다냥! 하나를 고르면 버튼이 닫히고 내가 반응하는 걸 볼 수 있다냥.' },
     { view: 'home', sel: '.care-hearts', say: '배고픈 채로 두면 친밀도가 줄고, 단계도 내려간다냥… 하트가 깨져서 깜빡이면 밥을 챙겨 달라냥! 하트를 누르면 단계마다 내가 뭘 하는지 볼 수 있다냥.' },
@@ -80,6 +81,7 @@ const GUIDES = [
     // 71번 3D 방 치장 (2026-12-13): 보상 소품·모빌·기념품도 3D 물건, 꾸미기도 3D 방 그대로
     { view: 'home', sel: '.room-card', say: '보상 소품·모빌·산책 기념품도 이 방에 진짜 물건으로 놓인다냥. \'꾸미기\'를 누르면 이 방 그대로 끌어서 바닥·선반·창턱·벽으로 옮길 수 있다냥!' },
     { view: 'home', say: '휴대폰이 힘들어하면 설정 › 화면 › \'3D 고양이\'를 끄면 가벼운 그림으로 바뀐다냥.' },
+    { view: 'home', say: '반짝반짝 연출이 정신없으면 설정 › 화면 › \'연출 줄이기\'를 켜 보라냥. 뽑기만 빨리 보고 싶으면 \'뽑기 연출 짧게\'도 있다냥.' },
   ] },
   // 71번 치장 보관함·방 배치 저장 (2026-12-13): 홈에서 '꾸미기'를 처음 열면(보관함 시트가 보이면) 저절로 떠요
   { id: 'decor', tab: 'home', name: '보관함·꾸미기', emoji: '📦', view: 'home', onAction: true, when: () => !!state.roomEdit && !!document.querySelector('.deco-sheet'), steps: [
@@ -119,7 +121,7 @@ const GUIDES = [
     { view: 'walk', sel: '.walk-card', say: '산책이 열렸다냥! 하루에 운동을 20분 하면 나를 산책 보낼 수 있다냥.' },
     { view: 'walk', sel: ['.walk-opts', '.walk-card'], say: '오래 걸을수록 좋은 기념품을 가져올 확률이 높다냥. 다녀오면 짧은 이야기도 들려주겠다냥.' },
     { sel: '#tabbar [data-nav="home"]', do: true, say: '손님 도감도 보여 주겠다냥. \'홈\' 탭을 눌러 보라냥!' },
-    { view: 'home', sel: '.room-card [data-nav="dex"]', say: '내 방 물건에 따라 날마다 다른 손님이 놀러 오고, 방 아래 \'도감\'에 모인다냥. 손님을 누르면 오늘은 집으로 돌려보낼 수도 있다냥. 다 채워 보자냥!' },
+    { view: 'home', sel: '.room-card [data-nav="dex"]', say: '내 방 물건에 따라 날마다 다른 손님이 놀러 오고, 방 옆 \'🗂️ 도감\'에 모인다냥. 손님을 누르면 오늘은 집으로 돌려보낼 수도 있다냥. 다 채워 보자냥!' },
   ] },
   { id: 'stage', tab: 'exercise', name: '스테이지', emoji: '⚔️', unlock: 'stage', view: 'stage', steps: [
     { view: 'stage', sel: '.seg', enter: () => { state.stageWorld = 'in'; state.stageMode = 'adv'; }, say: '스테이지가 열렸다냥! 운동으로 악몽 몬스터와 싸운다냥. 실내는 제자리 운동 1번이 공격 1번이다냥. 그 1번을 박자 소리에 맞춰 셀지, 폰 센서로 저절로 셀지 스테이지를 열 때 고른다냥(\'공격 세는 방법\'). 어느 쪽이든 폰을 주머니에 넣거나 손에 쥐고 움직여야 공격이 들어간다냥. 야외는 걷기·달리기다냥.' },

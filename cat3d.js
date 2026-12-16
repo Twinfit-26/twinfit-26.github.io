@@ -202,7 +202,7 @@ function moveTo(target, opt = {}) {
 function act(id) { const my = ++runId; return runAct(id, my).then(() => { if (my === runId && auto) lifeLoop(false); }); }
 /* 돌봄 반응 (care.js careReact의 kind: eat · pet · purr · play · flinch) */
 function react(kind) {
-  const id = { eat: 'feed', pet: 'pet', purr: 'purr', play: 'play', flinch: 'flinch' }[kind];
+  const id = { eat: 'feed', snack: 'feed', pet: 'pet', purr: 'purr', play: 'play', flinch: 'flinch' }[kind];
   if (!id || !rig || !rig.visible) return Promise.resolve();
   const my = ++runId;
   if (motion) { motion.resolve(false); motion = null; }   // 걸어가던 중이면 멈추고 바로 반응해요

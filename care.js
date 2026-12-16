@@ -24,6 +24,7 @@ function normalizeCare(u) {
     food: {},              // 가진 사료·간식 { feed, snack }
     shown: null,           // 마지막으로 보여준 친밀도 단계 (단계가 바뀌면 알려줘요)
     greet: null,           // 첫 인사를 한 날
+    snackDay: null,        // 운동 뒤 '같이 간식 먹자' 장면을 본 날 (하루 한 번, 보상 없음)
     warned: null,          // 위험 경고를 보낸 날 (하루 1번)
   }, u.care || {});
   u.care.food = Object.assign({ feed: 0, snack: 0 }, u.care.food);
@@ -150,6 +151,24 @@ function careBeforeHome(u) {
     c.shown = s;
   }
   if (c.greet !== dayKey()) { c.greet = dayKey(); state.greetUntil = t + 60000; state.greetFx = true; }
+  snackTime(u);
+}
+/* 냥이와 간식 시간 (UI 개선 2026-12-16, 포켓캠프 리뷰의 '주민이랑 같이 밥 먹기'):
+   그날 운동을 하고 홈에 처음 돌아오면 하루 한 번 같이 간식을 먹는 짧은 장면. 분위기만 — 포만감·친밀도·재화는 바뀌지 않아요. */
+const SNACK_LINES = [
+  '{name}, 운동 끝났다냥? 같이 간식 먹자냥 🍪',
+  '수고했다냥! 오늘 간식은 반띵이다냥 🍪',
+  '땀 흘린 {name} 옆에서 냠냠… 같이 먹으니까 더 맛있다냥 🍪',
+  '헬냥이도 응원하느라 배고팠다냥. 같이 먹자냥 🍪',
+];
+function snackTime(u) {
+  const c = u.care, today = dayKey();
+  if (c.snackDay === today || state.careSay) return;
+  if (!(u.workouts || []).some(w => !w.test && dayKey(w.t) === today)) return;
+  c.snackDay = today;
+  const line = SNACK_LINES[hashStr(today) % SNACK_LINES.length].replace(/\{name\}/g, esc(nameOf(u)));
+  state.careSay = { text: line, until: Date.now() + 9000 };
+  state.careFx = { kind: 'snack', until: Date.now() + 2600 };
 }
 /** 홈을 그린 뒤에: 저장하고, 단계 변화·위험 경고를 알려요 */
 function careAfterHome(u) {
@@ -158,7 +177,7 @@ function careAfterHome(u) {
   const bc = state.bondChange;
   if (bc && bc.toast) {
     bc.toast = false;
-    if (bc.up) { Sound.play('legend'); confetti(40); toast(`💕 친밀도가 '${BOND_STAGES[bc.to].name}' 단계가 됐어요! ${BOND_STAGES[bc.to].act}`); }
+    if (bc.up) { Sound.play('legend'); confetti(40); if (typeof PFX !== 'undefined') PFX.bondUp(); toast(`💕 친밀도가 '${BOND_STAGES[bc.to].name}' 단계가 됐어요! ${BOND_STAGES[bc.to].act}`); }
     else toast(`💔 친밀도가 '${BOND_STAGES[bc.to].name}' 단계로 내려갔어요. 밥을 챙겨 주면 다시 오를 수 있어요`);
   }
   if (careDanger(u) && u.care.warned !== dayKey()) {
@@ -208,10 +227,9 @@ function heartsHTML(u) {
   }).join('');
 }
 function careCardHTML(u) {
-  const L = levelInfo(u.exp), b = bondInfo(u), ms = moodScore(u), full = Math.round(u.care.full);
+  const b = bondInfo(u), ms = moodScore(u), full = Math.round(u.care.full);
   const danger = careDanger(u);
   return `<div class="care-card${danger ? ' danger' : ''}">
-    <button class="cc-lv" data-nav="me" aria-label="레벨 ${L.level}, ${L.title.name}, 경험치 ${L.cur} / ${L.need}. 내 정보로 가기"><b class="num">Lv.${L.level}</b><span class="cc-bar xp" aria-hidden="true"><i style="width:${(L.cur / L.need) * 100}%"></i></span></button>
     <div class="cc-row" role="img" aria-label="포만감 ${full} / 100"><span aria-hidden="true">🍚</span><span class="cc-bar full${full < CARE.lowFull ? ' low' : ''}"><i style="width:${full}%"></i></span></div>
     <div class="cc-row" role="img" aria-label="기분 ${ms} / 100"><span aria-hidden="true">${moodFace(ms)}</span><span class="cc-bar mood"><i style="width:${ms}%"></i></span></div>
     <button class="care-hearts" data-action="bond-info" aria-label="친밀도 ${b.name}, ${b.pts}점${danger ? ', 배고파서 줄고 있어요' : ''}. 자세히 보기">${heartsHTML(u)}<span class="cc-name">${b.name}</span></button>
@@ -225,7 +243,7 @@ function careCatCls(u) {
 function careFxHTML() {
   const fx = state.careFx && state.careFx.until > Date.now() ? state.careFx : null;
   if (!fx) return '';
-  const art = { pet: '💕', play: '✨', eat: '😋', flinch: '❗', purr: '♪' }[fx.kind] || '💕';
+  const art = { pet: '💕', play: '✨', eat: '😋', snack: '🍪', flinch: '❗', purr: '♪' }[fx.kind] || '💕';
   return `<span class="care-pop" aria-hidden="true">${art}<b>${art}</b></span>`;
 }
 function careRingHTML(u) {

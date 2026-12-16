@@ -1,0 +1,43 @@
+/* 2D 도트 고양이 (2026-12-16) — pixel-cat.js · assets/pixel/cat/cat-<단계>.png (tools/pixel_cat.py)
+   시트: 한 칸 96×112, 가로 8칸(프레임), 세로 6줄(동작: idle·walk·sit·sleep·eat·happy).
+   한 칸 넘기기 = background-position-x 를 100/7 % 씩 (8칸 시트라서), steps()로 뚝뚝 넘겨요. */
+.pcat {
+  position: relative; left: 0; display: block;
+  height: 100%; aspect-ratio: 96 / 112; margin: 0 auto;
+  transition: left .25s linear;
+}
+.pcat-spr {
+  display: block; width: 100%; height: 100%;
+  background-repeat: no-repeat; background-size: 800% 600%;
+  background-position: 0 var(--row, 0%);
+  image-rendering: pixelated; image-rendering: crisp-edges;
+  animation: pcat-6 .96s steps(6) infinite;
+}
+.pcat.flip .pcat-spr { scale: -1 1; }
+/* 동작 줄 (세로 위치 = 줄 / 5) + 프레임 수·속도 */
+.pa-idle  .pcat-spr { --row: 0%;   animation: pcat-6 1.2s steps(6) infinite; }
+.pa-walk  .pcat-spr { --row: 20%;  animation: pcat-8 .8s steps(8) infinite; }
+.pa-sit   .pcat-spr { --row: 40%;  animation: pcat-4 1.6s steps(4) infinite; }
+.pa-sleep .pcat-spr { --row: 60%;  animation: pcat-4 2.4s steps(4) infinite; }
+.pa-eat   .pcat-spr { --row: 80%;  animation: pcat-4 .6s steps(4) infinite; }
+.pa-happy .pcat-spr { --row: 100%; animation: pcat-6 .72s steps(6) infinite; }
+@keyframes pcat-4 { from { background-position-x: 0; } to { background-position-x: 57.142857%; } }
+@keyframes pcat-6 { from { background-position-x: 0; } to { background-position-x: 85.714286%; } }
+@keyframes pcat-8 { from { background-position-x: 0; } to { background-position-x: 114.285714%; } }
+
+/* 흰 배경 그림용 섞기(has-img)는 도트 고양이에는 필요 없어요 (투명 PNG) */
+.cat-slot.has-img:has(.pcat) { mix-blend-mode: normal; }
+/* 간식을 많이 먹은 날: 옆으로 살짝 */
+.pcat.full-belly .pcat-spr { scale: 1.1 1; transform-origin: 50% 100%; }
+.pcat.full-belly.flip .pcat-spr { scale: -1.1 1; }
+/* 동그란 프로필: 대기 첫 칸의 얼굴을 확대 (시트 768×672를 프로필 너비의 16배로) */
+.pcat-avatar {
+  display: block; width: 100%; height: 100%; border-radius: inherit;
+  background-repeat: no-repeat; background-size: 1600% auto; background-position: 3.333% 2.4%;
+  image-rendering: pixelated; image-rendering: crisp-edges;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pcat { transition: none; }
+  .pcat-spr { animation: none !important; background-position-x: 0; }
+}

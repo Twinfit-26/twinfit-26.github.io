@@ -920,8 +920,11 @@ async function finishRun(u, cleared) {
     : next ? `<button class="btn btn-primary" data-action="stage-open" data-id="${next.id}">다음 스테이지</button>`
     : '<button class="btn btn-primary" data-action="modal-nav" data-to="stage">스테이지 목록</button>';
   const defeated = st ? st.monsters.slice(0, cleared ? st.monsters.length : r.killed || r.mi).map(m => monById(m.id).emoji).join(' ') : '';
+  // 도트 연출(pixel-fx.js): 헬냥이(클리어면 기쁨) + 별 도장 칸, 창을 연 뒤 숫자가 차르르 올라가고 별이 쾅
+  const pfxStars = cleared && rv && rv.stars ? rv.stars : 0;
+  const pfxOn = typeof PFX !== 'undefined' && PFX.ready && !PFX.reduced();
   openModal(`
-    <div class="modal-art stage-result-art">${cleared ? '🏆' : '🌙'}</div>
+    ${pfxOn ? PFX.resultHead(cleared, pfxStars) : `<div class="modal-art stage-result-art">${cleared ? '🏆' : '🌙'}</div>`}
     <h3>${cleared ? '스테이지 클리어!' : '여기까지 했다냥'}</h3>
     <p>${st ? esc(st.name) : '스테이지'}${defeated ? `<br><span class="mon-row">${defeated}</span>` : ''}${repsText ? `<br><span class="small">${repsText}</span>` : ''}${r.world === 'out' && r.mode === 'gps' ? `<br><span class="small">이동 거리 ${fmtDist(r.dist)}</span>` : ''}${r.taken || r.guardSec ? `<br><span class="small">받은 피해 ${fmtInt(r.taken || 0)}${r.guardSec ? ` · 버티기 ${Math.round(r.guardSec)}초` : ''}${r.faints ? ` · 기절 ${r.faints}번` : ''}</span>` : ''}</p>
     <div class="result-grid">
@@ -944,6 +947,7 @@ async function finishRun(u, cleared) {
       <button class="btn btn-ghost" data-action="close-modal">확인</button>
       ${nextBtn}
     </div>`);
+  if (pfxOn) PFX.resultPlay(pfxStars);
 }
 const fmtDist = m => (m >= 1000 ? `${(m / 1000).toFixed(2)}km` : `${Math.round(m)}m`);
 
