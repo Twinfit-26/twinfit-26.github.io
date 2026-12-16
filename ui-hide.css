@@ -1,0 +1,24 @@
+/* UI 숨김 기본 모양 (ui-hide.js) — 단순하게 투명도만. 화려한 연출은 ui-fx.css가 같은 이름에 걸어요 */
+.ui-chrome { transition: opacity .35s ease; }
+body.ui-hiding .ui-chrome,
+body.ui-hidden .ui-chrome { opacity: 0; pointer-events: none; }
+
+/* 하단 가운데 ↑ 다시 보이기 버튼 (포켓캠프 그림 2). ui-hidden 일 때만 보여요 */
+.ui-peek {
+  display: none;
+  position: fixed; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  z-index: 60;
+  width: 52px; height: 52px; border-radius: 50%;
+  border: 0; padding: 0;
+  background: rgba(40, 40, 48, .55); color: #fff;
+  font-size: 24px; font-weight: 700; line-height: 52px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, .25);
+  cursor: pointer;
+}
+body.ui-hidden .ui-peek { display: block; }
+.ui-peek:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-chrome { transition: none; }
+}

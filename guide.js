@@ -48,10 +48,10 @@ function viewLocked(u, view) { const id = VIEW_LOCK[view]; return id && !isOpen(
    --------------------------------------------------------- */
 const GUIDES = [
   { id: 'first', tab: 'basic', name: '첫 안내', emoji: '🐾', view: 'home', must: true, steps: [
-    { view: 'home', sel: '.room-card', say: '안녕하다냥! 나는 헬냥이다냥. 여기는 내 방이다냥. 네 체중이 목표에 가까워질수록 나도 같이 변한다냥!' },
+    { view: 'home', sel: '.home-stage .cat-slot', say: '안녕하다냥! 나는 헬냥이다냥. 여기는 내 방이다냥. 네 체중이 목표에 가까워질수록 나도 같이 변한다냥!' },
     { view: 'home', sel: '.fs-btn', skipIf: () => !showFsButton(), say: '화면이 좁게 느껴지면 내 얼굴 옆 이 버튼을 눌러 보라냥. 주소창이 사라지고 화면을 넓게 쓸 수 있다냥! 설정에서 켜 두면 다음에도 그렇게 열린다냥.' },
-    { view: 'home', sel: '.today-card [data-action="check-in"]', do: true, skipIf: u => attendedToday(u), say: '매일 출석 도장부터 찍자냥. 반짝이는 출석 줄을 눌러 보라냥!' },
-    { view: 'home', sel: '.today-card', say: '여기가 오늘 할 일이다냥. 출석·운동·물·퀘스트를 하나씩 끝내면 ✓가 붙는다냥. 빨간 점은 받을 보상이 있다는 뜻이다냥!' },
+    { view: 'home', sel: '.room-claim', do: true, skipIf: u => attendedToday(u) || !document.querySelector('.room-claim'), say: '매일 출석 도장부터 찍자냥. 왼쪽 아래 🎁 모아 받기를 눌러 보라냥! 출석 도장이랑 받을 보상을 한 번에 받는다냥.' },
+    { view: 'home', sel: '[data-action="home-today"]', enter: () => { state.careOpen = false; state.quickOpen = true; }, say: '오른쪽 아래 버튼을 펼치면 바로가기가 나온다냥. 📋 오늘을 누르면 오늘 할 일이 보인다냥. 출석·운동·물·퀘스트를 하나씩 끝내면 ✓가 붙고, 빨간 점은 받을 보상이 있다는 뜻이다냥!' },
     { view: 'home', sel: '#tabbar [data-nav="together"]', say: '친구·리그·레이드는 아래 \'함께\' 탭에 모인다냥. 처음엔 🔒 잠겨 있지만 레벨이 오르면 하나씩 열리고, 열릴 때마다 내가 알려 주겠다냥!' },
     { sel: '#tabbar [data-nav="exercise"]', do: true, say: '이제 운동하러 가 보자냥. 아래 \'운동\' 탭을 눌러 보라냥!' },
     { view: 'exercise', sel: '.ex-grid', say: '운동은 두 가지다냥. 개인 운동 카드를 누르면 타이머가 시작되고, 태운 칼로리만큼 코인과 경험치를 받는다냥. 아래 스테이지 모드는 레벨이 오르면 열리는 몬스터 전투 게임이다냥!' },
@@ -62,15 +62,16 @@ const GUIDES = [
     { view: 'dream', sel: '[data-action="guide-free-pull"]', do: true, enter: () => { state.dreamTab = 'gacha'; }, skipIf: u => !!u.guide.freePull, say: '운동하고 잠들면 나는 꿈속에서 다른 모습이 된다냥. 처음 한 번은 공짜로 꿈을 꿔 주겠다냥! 눌러 보라냥.' },
     { view: 'dream', sel: '.seg', say: '꿈에서 얻은 스킨과 배경은 \'꾸미기\'에서 입힐 수 있다냥. \'상점\' 칸에선 코인으로 내 방 물건을 산다냥. 새로 얻은 방 물건은 상점·보상·선물 모두 바로 방에 안 놓이고 <b>보관함</b>에 들어간다냥! 홈의 \'꾸미기\'에서 꺼내 놓아 달라냥. 코인이나 구름담요가 모이면 꿈을 더 꿀 수 있다냥.' },
     { sel: '#tabbar [data-nav="home"]', do: true, say: '이제 집에 가자냥. \'홈\' 탭을 눌러 보라냥!' },
-    { view: 'home', sel: '[data-action="log-weight"]', say: '체중은 운동해도 저절로 바뀌지 않는다냥. 가끔 재서 여기 기록해 주면 나도 함께 변한다냥! 체중 그래프는 기록 탭 맨 위에 있다냥.' },
+    { view: 'home', sel: '.room-quick [data-action="log-weight"]', enter: () => { state.careOpen = false; state.quickOpen = true; }, say: '체중은 운동해도 저절로 바뀌지 않는다냥. 가끔 재서 여기 기록해 주면 나도 함께 변한다냥! 체중 그래프는 기록 탭 맨 위에 있다냥.' },
     { view: 'home', say: '기본은 여기까지다냥! 레벨이 오를 때마다 새 기능을 하나씩 알려 주겠다냥. 다시 보고 싶으면 내 얼굴을 눌러서 › 헬냥이 안내서에서 골라 보라냥.' },
   ] },
   // 59·60·52·70번 돌봄·친밀도 (2026-12-13): 홈에 처음부터 있어서 해금 없이, 홈에 들어갈 때 저절로 떠요
   { id: 'care', tab: 'home', name: '돌봄·친밀도', emoji: '💕', view: 'home', steps: [
     { view: 'home', sel: '.care-card', enter: () => { state.careOpen = false; }, say: '여기가 내 상태다냥! 🍚는 배부른 정도, 얼굴은 기분, 하트는 너와 나의 친밀도다냥. 레벨은 맨 위 바에 있고, 누르면 내 정보로 간다냥.' },
-    { view: 'home', sel: '.room-quick', enter: () => { state.careOpen = false; }, say: '방 옆 동그란 버튼으로 퀘스트·일기·꾸미기·도감에 바로 간다냥. 받을 보상이 있으면 방 왼쪽에 🎁 모아 받기가 떠서 한 번에 받을 수 있다냥!' },
+    { view: 'home', sel: '.room-quick', enter: () => { state.careOpen = false; state.quickOpen = true; }, say: '오른쪽 아래 버튼을 누르면 바로가기가 펼쳐진다냥. 오늘 할 일·체중·퀘스트·일기·꾸미기·도감에 바로 간다냥. 받을 보상이 있으면 왼쪽 아래에 🎁 모아 받기가 떠서 한 번에 받을 수 있다냥!' },
     { view: 'home', sel: '.cat-btn', do: true, skipIf: () => state.careOpen || !document.querySelector('.cat-btn'), say: '나를 눌러 보라냥!' },
-    { view: 'home', sel: ['.care-ring', '.room-card'], skipIf: () => !document.querySelector('.care-ring'), say: '밥은 네가 식단을 기록하면 나도 같이 먹는다냥. 아침 8시·점심 12시·저녁 6시가 지나면 배가 고파진다냥. 사료·간식은 상점에서 코인으로 사서 줄 수 있고, 쓰다듬거나 장난감으로 놀아 주면 친밀도가 오른다냥! 하나를 고르면 버튼이 닫히고 내가 반응하는 걸 볼 수 있다냥.' },
+    { view: 'home', sel: ['.care-ring', '.home-stage .cat-slot'], skipIf: () => !document.querySelector('.care-ring'), say: '밥은 네가 식단을 기록하면 나도 같이 먹는다냥. 아침 8시·점심 12시·저녁 6시가 지나면 배가 고파진다냥. 사료·간식은 상점에서 코인으로 사서 줄 수 있고, 쓰다듬거나 장난감으로 놀아 주면 친밀도가 오른다냥! 하나를 고르면 버튼이 닫히고 내가 반응하는 걸 볼 수 있다냥.' },
+    { view: 'home', sel: '.room-quick', enter: () => { state.careOpen = false; }, say: '내가 반응하는 동안엔 화면 위 메뉴가 잠깐 숨어서 나를 크게 볼 수 있다냥. 반응이 끝나면 다시 나오고, 화면을 누르거나 아래 가운데 ↑ 버튼을 눌러도 바로 나온다냥!' },
     { view: 'home', sel: '.care-hearts', say: '배고픈 채로 두면 친밀도가 줄고, 단계도 내려간다냥… 하트가 깨져서 깜빡이면 밥을 챙겨 달라냥! 하트를 누르면 단계마다 내가 뭘 하는지 볼 수 있다냥.' },
   ] },
   // 3D 최소판 (2026-12-13): 홈 냥이 방이 3D로 보일 때만 저절로 떠요 (3D가 꺼진 기기·2D 대체 화면에서는 안 떠요)
@@ -96,10 +97,16 @@ const GUIDES = [
     { view: 'settings', sel: '.account-card', say: '여기가 네 계정이다냥! 닉네임은 처음에 내가 지어 줬는데, \'바꾸기\'로 마음대로 바꿀 수 있다냥. 친구 코드는 친구를 사귈 때 쓴다냥.' },
     { view: 'settings', sel: '.account-card [data-action="google-link"]', skipIf: () => !document.querySelector('.account-card [data-action="google-link"]'), say: '게스트 계정은 이 기기에만 묶여 있다냥. 기기를 바꾸거나 브라우저를 지우면 나를 다시 못 만난다냥… 구글을 연결해 두면 어디서든 로그인할 수 있다냥! 7일 동안 안 오면 게스트 계정은 정리되니 꼭 자주 와 달라냥.' },
   ] },
+  // 홈 전체화면 개편 (2026-12-16, 포켓캠프식): 예전 홈을 쓰던 사람에게 한 번. 개편 뒤에 첫 안내를 끝낸 사람은 첫 안내에 들어 있어서 건너뛰어요
+  { id: 'homefull', tab: 'home', name: '새 홈 화면', emoji: '🏠', view: 'home', when: () => { const u = me(); return !!u && guideDone(u, 'first') && u.guide.done.first < HOMEFULL_AT; }, steps: [
+    { view: 'home', sel: '.home-stage .cat-slot', enter: () => { state.careOpen = false; }, say: '홈이 통째로 내 방이 됐다냥! 나를 누르면 밥·간식·쓰다듬기 버튼이 나오는 건 그대로다냥.' },
+    { view: 'home', sel: '.room-quick', enter: () => { state.careOpen = false; state.quickOpen = true; }, say: '예전에 방 아래 있던 오늘 할 일·꿈 바구니·진행률은 오른쪽 아래 버튼을 펼쳐서 📋 오늘에, 체중 기록은 ⚖️ 체중에 있다냥. 한 번 더 누르면 접힌다냥.' },
+    { view: 'home', sel: '#tabbar [data-nav="home"]', say: '아래 메뉴 가운데 동그라미가 이제 홈이다냥. 운동은 맨 왼쪽으로 옮겼다냥!' },
+  ] },
   // 서버 ③ 기록·보상 (2026-12-14): 홈에 꿈 바구니 카드가 보일 때(서버 계정) 처음 한 번 떠요
-  { id: 'basket', tab: 'home', name: '운동 보상·꿈 바구니', emoji: '☁️', view: 'home', when: () => serverMode() && !!document.querySelector('.basket-card'), steps: [
-    { view: 'home', sel: '.basket-card', say: '이제 운동 보상은 서버가 계산한다냥! 운동을 끝내면 기록을 올리고, 서버가 준 코인·경험치만 받는다냥. 운동 코인은 하루 700개까지인데, 안 쓴 만큼은 다음 날로 넘어가서(월요일에 처음부터) 하루에 최대 1,400개까지 받을 수 있다냥.' },
-    { view: 'home', sel: '.basket-card .basket-head', say: '인터넷이 없을 때 한 운동은 여기 꿈 바구니에 담긴다냥. 바구니는 마지막으로 연결한 때부터 24시간 동안 한 운동만 담으니까, 연결되면 \'받기\'를 꼭 눌러 달라냥. 받아야 다시 0시간부터 담긴다냥!' },
+  { id: 'basket', tab: 'home', name: '운동 보상·꿈 바구니', emoji: '☁️', view: 'home', when: () => serverMode() && !!(me() && basketCard(me())), steps: [
+    { view: 'home', sel: '[data-action="home-today"]', enter: () => { state.careOpen = false; state.quickOpen = true; }, say: '운동 보상·꿈 바구니는 오른쪽 아래 바로가기의 📋 오늘 창에 있다냥. 이제 운동 보상은 서버가 계산한다냥! 운동을 끝내면 기록을 올리고, 서버가 준 코인·경험치만 받는다냥. 운동 코인은 하루 700개까지인데, 안 쓴 만큼은 다음 날로 넘어가서(월요일에 처음부터) 하루에 최대 1,400개까지 받을 수 있다냥.' },
+    { view: 'home', sel: '[data-action="home-today"]', enter: () => { state.quickOpen = true; }, say: '인터넷이 없을 때 한 운동은 여기 꿈 바구니에 담긴다냥. 바구니는 마지막으로 연결한 때부터 24시간 동안 한 운동만 담으니까, 연결되면 \'받기\'를 꼭 눌러 달라냥. 받아야 다시 0시간부터 담긴다냥!' },
   ] },
   // 서버 ④-1 재화·가챠 (2026-12-14): 서버 계정이 꿈 화면(재화가 보일 때)에 처음 들어오면 한 번 떠요
   { id: 'wallet', tab: 'dream', name: '서버 지갑', emoji: '👛', view: 'dream', when: () => typeof Econ !== 'undefined' && Econ.synced && srvEconOn(me()) && !!document.querySelector('.wallet'), steps: [
@@ -170,6 +177,7 @@ const GUIDES = [
 const guideById = id => GUIDES.find(g => g.id === id);
 const guideOpen = (u, g) => !g.unlock || isOpen(u, g.unlock);
 const guideDone = (u, id) => u.guide.done[id] != null;
+const HOMEFULL_AT = Date.UTC(2026, 11, 17); // 홈 전체화면 개편 안내(homefull): 이보다 먼저 첫 안내를 끝낸 사람만
 const guideSeen = (u, id) => guideDone(u, id) || u.guide.skipped[id] != null;
 
 /* ---------------------------------------------------------

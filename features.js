@@ -802,7 +802,7 @@ function progressBar(cur, goal, label) {
 const protoNote = (text, dev = false) => (dev && !db.devNotes ? '' : `<p class="proto-note${dev ? ' dev' : ''}">🧪 ${text}</p>`);
 
 /* 냥이 방 (9번 방꾸미기 + 1번 배경 + 25번 손님 + 22번 산책 + 71번 보관함: 방에 놓인 치장만 보여요) */
-function roomHTML(u, p, pop) {
+function roomHTML(u, p, pop, bubble = '') {
   syncDecor(u);
   const dm = decorMap(u);
   const owned = placedOf(u).map(x => dm[x.k]).filter(Boolean);
@@ -832,6 +832,7 @@ function roomHTML(u, p, pop) {
   const wxLabel = careable(u) ? weatherLabel() : '';
   return `<div class="room bg-${bg.id}${editing ? ' editing' : ''}${is3d ? ' is3d' : ''}${careable(u) ? weatherRoomCls() : ''}" ${editing ? 'role="group" aria-label="냥이 방 꾸미기: 물건을 끌어서 옮기고, 보관함으로 끌면 넣어요"' : `role="${mine ? 'group' : 'img'}" aria-label="${esc(label)}${wxLabel ? ', 창밖 ' + esc(wxLabel) : ''}"`} data-room>
       ${use3d ? '<div class="r3d" data-cat3d aria-hidden="true"></div>' : ''}
+      <div class="room-scene">
       ${careable(u) ? weatherFxHTML() : ''}
       <div class="window"></div>
       <div class="shelf"></div>
@@ -841,10 +842,26 @@ function roomHTML(u, p, pop) {
       ${guest && ws !== 'out' ? `<button class="room-guest" data-action="detail" data-kind="guest" data-id="${guest.id}" data-room="1" title="${esc(guest.name)}">${guest.emoji}</button>` : ''}
       ${fguest && ws !== 'out' ? `<button class="room-friend" data-action="friend-open" data-id="${fguest.id}" data-room="1" aria-label="놀러 온 친구 고양이: ${fguest.nick}네 ${fguest.cat}">${catSVG(fguest.stage, { skin: skinById(fguest.skin) })}</button>` : ''}
       ${ws === 'back' ? '<button class="room-gift" data-nav="walk" aria-label="산책 선물 받기">🎁</button>' : ''}
+      ${bubble && !state.careOpen && !editing ? `<div class="bubble room-bubble" data-bubble${r ? ` style="${bubblePos(r)}"` : ''}>${bubble}</div>` : ''}
+      ${mine && ws !== 'out' && state.careOpen ? `<div class="ring-box"${r ? ` style="${ringPos(r)}"` : ''}>${careRingHTML(u)}</div>` : ''}
+      </div>
       ${mine ? careCardHTML(u) : ''}
       ${mine ? roomQuickHTML(u) : ''}
-      ${mine && ws !== 'out' ? careRingHTML(u) : ''}
     </div>`;
+}
+/* 홈 전체화면 (2026-12-16): 방 안 그림은 .room-scene 안에 그려요.
+   - 2D: .room-scene이 원래 방 비율(200×165)을 지키고, 뒤에 세로로 긴 도트 배경(bg-<id>-tall.png)이 위로 벽·아래로 마루를 이어 줘요.
+   - 3D: .room-scene은 방 전체(inset 0)라 3D 고양이 자리(%)가 그대로 맞아요.
+   - 말풍선(.room-bubble)은 고양이 머리 위. 3D면 고양이를 따라다녀요(app.js catmove → bubblePos) */
+/** 3D 돌봄 버튼 고리 칸: 고양이 둘레로 (2D는 방 칸 전체 그대로) */
+function ringPos(r) {
+  const cx = r.x + r.w / 2, w = clamp(r.w * 2.6, 78, 96), h = clamp(r.h * 1.9, 30, 70);
+  const left = clamp(cx - w / 2, 2, 98 - w), top = clamp(r.y - r.h * 0.5, 14, 96 - h);
+  return `left:${left.toFixed(1)}%;top:${top.toFixed(1)}%;width:${w.toFixed(1)}%;height:${h.toFixed(1)}%`;
+}
+function bubblePos(r) {
+  const x = clamp(r.x + r.w / 2, 31, 69); // 말풍선(최대 폭 58%)이 화면 밖으로 안 나가게
+  return `left:${x.toFixed(1)}%;top:${Math.max(16, r.y).toFixed(1)}%`;
 }
 /* 3D 최소판 (2026-12-13, docs/3D_기획.md 10절): 냥이 방 장면 설명서.
    앱 데이터 → 평범한 객체. cat3d.js는 이것만 보고 그려요(앱 안쪽을 몰라요). 같은 상태면 늘 같은 결과라 단위 테스트로 시험해요.
@@ -953,20 +970,34 @@ function todayCard(u) {
     </button></li>`).join('')}</ul>
   </section>`;
 }
-/* 냥이 방 옆 세로 바로가기 (UI 개선 2026-12-16, 포켓캠프 HUD의 좌우 퀵 아이콘)
-   - 왼쪽: 🎁 모아 받기 (받을 것이 있을 때만) · 오른쪽 세로줄: 퀘스트 · 일기 · 꾸미기 · 도감
+/* 냥이 방 바로가기 (UI 개선 2026-12-16, 포켓캠프 HUD)
+   - 왼쪽 아래: 🎁 모아 받기 (받을 것이 있을 때만)
+   - 오른쪽 아래: 접힌 버튼 하나(▦, 받을 것·새 물건이 있으면 빨간 점) → 누르면 위로 펼쳐져요:
+     오늘(할 일·꿈 바구니·진행률 창) · 체중 · 퀘스트 · 일기 · 꾸미기 · 도감
    - 돌봄 버튼이 펼쳐지면 겹치지 않게 숨겨요 */
 function roomQuickHTML(u) {
   if (state.careOpen) return '';
   const n = claimAllJobs(u).length, q = claimableCount(u), nw = decorDefs(u).length ? decorNew(u) : 0;
-  const b = (attrs, emoji, label, badge) => `<button type="button" class="rq-btn" ${attrs} title="${label}" aria-label="${label}${badge ? `, ${badge}개` : ''}"><span aria-hidden="true">${emoji}</span>${badge ? `<i class="rq-badge num" aria-hidden="true">${badge}</i>` : ''}</button>`;
+  const open = !!state.quickOpen;
+  const b = (attrs, emoji, label, badge) => `<button type="button" class="rq-btn" ${attrs} title="${label}" aria-label="${label}${badge ? `, ${badge}개` : ''}"><b class="rq-label" aria-hidden="true">${label}</b><span aria-hidden="true">${emoji}</span>${badge ? `<i class="rq-badge num" aria-hidden="true">${badge}</i>` : ''}</button>`;
   return `${n ? `<button type="button" class="room-claim" data-action="claim-all" aria-label="받을 보상 ${n}개 모아 받기"><span aria-hidden="true">🎁</span><b>모아 받기</b><i class="rq-badge num" aria-hidden="true">${n}</i></button>` : ''}
-    <div class="room-quick" role="group" aria-label="바로가기">
+    <div class="room-quick${open ? ' open' : ''}" role="group" aria-label="바로가기">
+      ${open ? `<div class="rq-list" id="rq-list">
+      ${b('data-action="home-today"', '📋', '오늘', 0)}
+      ${b('data-action="log-weight"', '⚖️', '체중', 0)}
       ${b('data-nav="quest"', '📜', '퀘스트', q)}
       ${b('data-action="go-card" data-to="record" data-sel=".diary-card" data-today="1"', '📖', '일기', 0)}
       ${decorDefs(u).length ? b('data-action="room-edit"', '🪑', '꾸미기', nw) : ''}
       ${roomDexBtn(u)}
+      </div>` : ''}
+      <button type="button" class="rq-btn rq-toggle" data-action="quick-toggle" aria-expanded="${open}"${open ? ' aria-controls="rq-list"' : ''} aria-label="${open ? '바로가기 접기' : '바로가기 펼치기'}${!open && (q || nw) ? ', 확인할 것 있음' : ''}"><span aria-hidden="true">${open ? '✕' : '▦'}</span>${!open && (q || nw) ? '<i class="rq-dot" aria-hidden="true"></i>' : ''}</button>
     </div>`;
+}
+/** 오늘 창: 예전 홈 방 아래 카드(오늘 할 일 · 꿈 바구니 · 목표 진행률)를 한 창에 모아요 */
+const todayModalInner = u => `${todayCard(u)}${typeof basketCard === 'function' ? basketCard(u) : ''}${progressCard(u, progressOf(u))}`;
+function homeTodayModal(u) {
+  openModal(`<h3>오늘</h3><div class="today-modal">${todayModalInner(u)}</div>
+    <div class="action-row"><button class="btn btn-secondary" data-action="close-modal">닫기</button></div>`);
 }
 /** 한 번에 받을 수 있는 것 (출석 도장 · 퀘스트 · 월정액 오늘 몫 · 산책 선물). 각각 원래 버튼 동작을 그대로 불러요(서버 계정도 같은 길) */
 function claimAllJobs(u) {
@@ -1009,7 +1040,7 @@ async function claimAll() {
 /* 냥이 방 아래 도감 버튼 (UI 개선 3단계: 홈 바로가기 대신 방에서 들어가요. 산책이 열리면 보여요)
    2026-12-16: 방 옆 세로 바로가기(roomQuickHTML)의 한 칸이 됐어요 */
 function roomDexBtn(u) {
-  return isOpen(u, 'walk') ? `<button type="button" class="rq-btn room-dex" data-nav="dex" title="도감" aria-label="손님 도감, ${Object.keys(u.dex).length} / ${GUESTS.length}"><span aria-hidden="true">🗂️</span></button>` : '';
+  return isOpen(u, 'walk') ? `<button type="button" class="rq-btn room-dex" data-nav="dex" title="도감" aria-label="손님 도감, ${Object.keys(u.dex).length} / ${GUESTS.length}"><b class="rq-label" aria-hidden="true">도감</b><span aria-hidden="true">🗂️</span></button>` : '';
 }
 
 /* ---------------------------------------------------------
@@ -1651,6 +1682,8 @@ function fakePay(title, price, desc, onPaid) {
 }
 
 const featureActions = {
+  'quick-toggle': () => { state.quickOpen = !state.quickOpen; render(); }, // 홈 오른쪽 아래 바로가기 펼치기·접기
+  'home-today': () => { const u = me(); if (u) homeTodayModal(u); },       // 바로가기 '오늘' 창
   'set-tab': el => { state[el.dataset.key] = el.dataset.tab; render(); },
   'claim-all': () => claimAll(),
   'go-card': el => { // 다른 화면으로 가서 그 화면의 카드 하나로 스크롤해요 (내 정보 메뉴)

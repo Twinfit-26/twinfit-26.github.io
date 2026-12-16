@@ -1,0 +1,148 @@
+/* =========================================================
+   UI 숨김·보임 연출 (ui-fx) — 2026-12-16
+   - 숨김 로직(언제 숨기나)은 ui-hide.js/css, 여기는 "어떻게 사라지고 돌아오나"만.
+   - 약속(UI_숨김_약속.md): body.ui-hiding(숨는 중 350ms) · body.ui-hidden(숨은 상태)
+     · body.ui-showing(나타나는 중 350ms) · 숨길 요소 .ui-chrome · 다시 보이기 버튼 .ui-peek
+   - 탭바 등은 이미 transform을 쓰니까 transform 대신 개별 속성 translate·scale만 써요(겹쳐도 안 깨짐).
+   - 도트 느낌: steps()로 끊어 움직이고, 이동 거리는 4px 배수.
+   - 줄이기: 기기 '움직임 줄이기' 또는 앱 설정 '연출 줄이기'(ui-fx.js가 body.ui-fx-less) → 페이드만.
+   ========================================================= */
+
+:root { --uifx-ms: 350ms; }
+
+/* ---------- 위쪽 UI (상단바·돌봄 카드 등): 위로 톡톡 빠져요 ---------- */
+@keyframes uifx-up-out {
+  0%   { translate: 0 0;     opacity: 1; }
+  40%  { translate: 0 4px;   opacity: 1; }   /* 살짝 눌렸다가 */
+  100% { translate: 0 -40px; opacity: 0; }   /* 위로 */
+}
+@keyframes uifx-up-in {
+  0%   { translate: 0 -40px; opacity: 0; }
+  70%  { translate: 0 4px;   opacity: 1; }   /* 조금 지나쳤다가 */
+  100% { translate: 0 0;     opacity: 1; }
+}
+/* ---------- 하단 탭바: 아래로 쑥 ---------- */
+@keyframes uifx-down-out {
+  0%   { translate: 0 0;    opacity: 1; }
+  30%  { translate: 0 -4px; opacity: 1; }
+  100% { translate: 0 calc(100% + 8px); opacity: 0; }
+}
+@keyframes uifx-down-in {
+  0%   { translate: 0 calc(100% + 8px); opacity: 0; }
+  70%  { translate: 0 -4px; opacity: 1; }
+  100% { translate: 0 0;    opacity: 1; }
+}
+/* ---------- 방 옆 아이콘·모아 받기: 차례로 톡 (작아지며 사라짐) ---------- */
+@keyframes uifx-pop-out {
+  0%   { scale: 1;    opacity: 1; }
+  35%  { scale: 1.15; opacity: 1; }
+  100% { scale: 0;    opacity: 0; }
+}
+@keyframes uifx-pop-in {
+  0%   { scale: 0;    opacity: 0; }
+  65%  { scale: 1.15; opacity: 1; }
+  100% { scale: 1;    opacity: 1; }
+}
+/* ---------- 방이 고양이 쪽으로 살짝 다가가요 ---------- */
+@keyframes uifx-room-in  { from { scale: 1; }    to { scale: 1.04; } }
+@keyframes uifx-room-out { from { scale: 1.04; } to { scale: 1; } }
+/* ---------- 줄이기용 페이드 ---------- */
+@keyframes uifx-fade-out { from { opacity: 1; } to { opacity: 0; } }
+@keyframes uifx-fade-in  { from { opacity: 0; } to { opacity: 1; } }
+
+/* 기본 묶음: 위로 / 아래로 / 차례로 톡 */
+body.ui-hiding .ui-chrome:not(#tabbar):not(.room-quick):not(.room-claim) {
+  animation: uifx-up-out var(--uifx-ms) steps(6, end) both;
+}
+body.ui-showing .ui-chrome:not(#tabbar):not(.room-quick):not(.room-claim) {
+  animation: uifx-up-in var(--uifx-ms) steps(6, end) both;
+}
+body.ui-hiding #tabbar.ui-chrome   { animation: uifx-down-out var(--uifx-ms) steps(6, end) both; }
+body.ui-showing #tabbar.ui-chrome  { animation: uifx-down-in  var(--uifx-ms) steps(6, end) both; }
+
+/* 방 옆 아이콘: 묶음(.room-quick)은 그대로 두고 안의 버튼을 하나씩.
+   350ms 안에 끝나도록 한 칸 160ms + 차례 지연 0/50/100/150/190ms */
+body.ui-hiding .room-quick.ui-chrome > *,
+body.ui-hiding .room-claim.ui-chrome,
+body.ui-hiding .rq-btn.ui-chrome {
+  animation: uifx-pop-out 160ms steps(4, end) both;
+  animation-delay: var(--uifx-d, 0ms);
+}
+body.ui-showing .room-quick.ui-chrome > *,
+body.ui-showing .room-claim.ui-chrome,
+body.ui-showing .rq-btn.ui-chrome {
+  animation: uifx-pop-in 160ms steps(4, end) both;
+  animation-delay: var(--uifx-d, 0ms);
+}
+/* ui-hide.css가 .ui-chrome 전체를 opacity 0으로 만들어요. 묶음째 사라지면 차례 연출이 안 보이니
+   묶음은 보이게 두고(눌림 막기는 그대로) 안의 버튼만 하나씩 사라지게 해요 */
+body.ui-hiding .room-quick.ui-chrome, body.ui-hidden .room-quick.ui-chrome, body.ui-showing .room-quick.ui-chrome { opacity: 1; }
+/* 차례: 모아 받기 → 위 아이콘부터 아래로 (사라질 때·돌아올 때 같은 순서) */
+.room-claim.ui-chrome { --uifx-d: 0ms; }
+.room-quick.ui-chrome > :nth-child(1) { --uifx-d: 30ms; }
+.room-quick.ui-chrome > :nth-child(2) { --uifx-d: 75ms; }
+.room-quick.ui-chrome > :nth-child(3) { --uifx-d: 120ms; }
+.room-quick.ui-chrome > :nth-child(4) { --uifx-d: 165ms; }
+.room-quick.ui-chrome > :nth-child(n+5) { --uifx-d: 190ms; }
+
+/* 숨은 상태 유지: 끝 모습 그대로 (보이기·눌림 막기는 ui-hide.css 몫, 여기선 모양만 맞춰요) */
+body.ui-hidden:not(.ui-showing) .ui-chrome:not(#tabbar):not(.room-quick):not(.room-claim) { translate: 0 -40px; opacity: 0; }
+body.ui-hidden:not(.ui-showing) #tabbar.ui-chrome { translate: 0 calc(100% + 8px); opacity: 0; }
+body.ui-hidden:not(.ui-showing) .room-quick.ui-chrome > *,
+body.ui-hidden:not(.ui-showing) .room-claim.ui-chrome { scale: 0; opacity: 0; }
+
+/* 방 다가가기: 원점은 ui-fx.js가 고양이 위치로 넣어 줘요(--uifx-ox/oy, 없으면 가운데 아래쪽) */
+.room { transform-origin: var(--uifx-ox, 50%) var(--uifx-oy, 62%); }
+body.ui-hiding .room  { animation: uifx-room-in  var(--uifx-ms) steps(4, end) both; }
+body.ui-hidden .room  { scale: 1.04; }
+body.ui-showing .room { animation: uifx-room-out var(--uifx-ms) steps(4, end) both; }
+/* 꾸미기 중엔 끌기 좌표가 어긋나니 다가가지 않아요 */
+body.ui-hidden .room.editing, body.ui-hiding .room.editing { animation: none; scale: none; }
+
+/* ---------- 다시 보이기 ↑ 버튼 (.ui-peek): UI가 다 빠진 뒤 톡 나타나 숨쉬기 ---------- */
+@keyframes uifx-peek-in {
+  0%   { scale: 0;    translate: 0 16px; opacity: 0; }
+  60%  { scale: 1.2;  translate: 0 -4px; opacity: 1; }
+  100% { scale: 1;    translate: 0 0;    opacity: 1; }
+}
+@keyframes uifx-peek-breathe {           /* 숨쉬기: 2단으로 끊어 커졌다 작아졌다 */
+  0%, 100% { scale: 1; }
+  50%      { scale: 1.08; }
+}
+@keyframes uifx-peek-bob {               /* 안의 ↑ 화살표가 위로 콩 */
+  0%, 100% { translate: 0 0; }
+  50%      { translate: 0 -4px; }
+}
+@keyframes uifx-peek-out {
+  0%   { scale: 1;   opacity: 1; }
+  40%  { scale: 1.2; opacity: 1; }
+  100% { scale: 0;   opacity: 0; }
+}
+body.ui-hidden .ui-peek {
+  /* ui-hidden은 UI가 다 빠진 뒤(350ms 후) 붙어요 → 바로 톡 등장, 그다음 계속 숨쉬기 */
+  animation:
+    uifx-peek-in 240ms steps(4, end) both,
+    uifx-peek-breathe 1600ms steps(2, jump-none) 240ms infinite;
+}
+body.ui-hidden .ui-peek > * { animation: uifx-peek-bob 1600ms steps(2, jump-none) 640ms infinite; }
+body.ui-hidden .ui-peek:active { scale: .92; animation-play-state: paused; }
+/* 누르는 순간(ui-showing으로 바뀌는 동안 버튼이 아직 있으면) 톡 터지듯 사라져요 */
+body.ui-showing .ui-peek { animation: uifx-peek-out 160ms steps(4, end) both; pointer-events: none; }
+
+/* ---------- 연출 줄이기: 움직임 없이 0.2초 페이드만 ---------- */
+@media (prefers-reduced-motion: reduce) {
+  body.ui-hiding .ui-chrome, body.ui-hiding .room-quick.ui-chrome > * { animation: uifx-fade-out 200ms linear both !important; }
+  body.ui-showing .ui-chrome, body.ui-showing .room-quick.ui-chrome > * { animation: uifx-fade-in 200ms linear both !important; }
+  body.ui-hidden .ui-chrome, body.ui-hidden .room-quick.ui-chrome > * { translate: none !important; scale: none !important; }
+  .room, body.ui-hiding .room, body.ui-showing .room, body.ui-hidden .room { animation: none !important; scale: none !important; }
+  body.ui-hidden .ui-peek { animation: uifx-fade-in 200ms linear both !important; }
+  body.ui-hidden .ui-peek > * { animation: none !important; }
+  body.ui-showing .ui-peek { animation: uifx-fade-out 120ms linear both !important; }
+}
+body.ui-fx-less.ui-hiding .ui-chrome, body.ui-fx-less.ui-hiding .room-quick.ui-chrome > * { animation: uifx-fade-out 200ms linear both !important; }
+body.ui-fx-less.ui-showing .ui-chrome, body.ui-fx-less.ui-showing .room-quick.ui-chrome > * { animation: uifx-fade-in 200ms linear both !important; }
+body.ui-fx-less.ui-hidden .ui-chrome, body.ui-fx-less.ui-hidden .room-quick.ui-chrome > * { translate: none !important; scale: none !important; }
+body.ui-fx-less .room { animation: none !important; scale: none !important; }
+body.ui-fx-less.ui-hidden .ui-peek { animation: uifx-fade-in 200ms linear both !important; }
+body.ui-fx-less.ui-hidden .ui-peek > * { animation: none !important; }
+body.ui-fx-less.ui-showing .ui-peek { animation: uifx-fade-out 120ms linear both !important; }

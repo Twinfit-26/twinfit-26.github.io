@@ -345,7 +345,7 @@ function presetModal(u, i) {
 }
 Object.assign(featureActions, {
   'room-edit': () => {
-    state.roomEdit = true; state.careOpen = false; render();
+    state.roomEdit = true; state.careOpen = false; state.quickOpen = false; render();
     const first = document.querySelector('[data-drag]') || document.querySelector('.ds-cell');
     if (first) first.focus();
   },
@@ -411,7 +411,9 @@ const boxOfKey = (u, k) => { const d = decorMap(u)[k]; return decorBox(k, d && d
 /** 모빌은 천장에 매달려서 좌우로만 옮겨요(2D에서도 천장에 그대로) */
 const lockMobile = (k, q, y0) => (k.startsWith('mobile:') ? { x: q.x, y: y0 != null ? y0 : DECOR_SPOTS.mobile[0][1] } : q);
 const is3dEdit = () => !!document.querySelector('.room.is3d.editing');
-const roomPct = e => { const r = document.querySelector('.room.editing[data-room]').getBoundingClientRect(); return { x: ((e.clientX - r.left) / r.width) * 100, y: ((e.clientY - r.top) / r.height) * 100 }; };
+const roomPct = e => { const r = document.querySelector('.room.editing[data-room] .room-scene').getBoundingClientRect(); return { x: ((e.clientX - r.left) / r.width) * 100, y: ((e.clientY - r.top) / r.height) * 100 }; };
+/** 3D: 손가락 자리(화면 %)를 저장 기준(기준 카메라 %)으로 바꿔요. 홈 전체화면은 카메라가 세로 화면·냥이 따라가기라 화면 %와 저장 %가 달라요 (cat3d.js toRef) */
+const roomPct3 = e => { const p = roomPct(e); return window.cat3d && window.cat3d.toRef ? window.cat3d.toRef(p) : p; };
 /** 3D: 방 물건 i의 지금 자리(저장값). 가구가 원래 자리(null)면 3D가 그린 자리에서 거꾸로 셈 */
 function pos3d(u, i) {
   const p = u.room.placed[i];
@@ -420,7 +422,7 @@ function pos3d(u, i) {
   return a ? posOfAnchor(boxOfKey(u, p.k), a) : { x: 40, y: 60 };
 }
 function roomPosFromPointer(e, el, dx, dy) {
-  const room = document.querySelector('.room.editing[data-room]').getBoundingClientRect();
+  const room = document.querySelector('.room.editing[data-room] .room-scene').getBoundingClientRect();
   const w = (el.offsetWidth / room.width) * 100, h = (el.offsetHeight / room.height) * 100;
   return {
     x: Math.round(Math.min(100 - w, Math.max(0, ((e.clientX - room.left - dx) / room.width) * 100)) * 10) / 10,
@@ -438,7 +440,7 @@ document.addEventListener('pointerdown', e => {
     const r = el.getBoundingClientRect(), i = Number(el.dataset.drag), u = me();
     Object.assign(roomDrag, { el, i, dx: e.clientX - r.left, dy: e.clientY - r.top, moved: false, three: false, q: null });
     if (is3dEdit() && u && u.room.placed[i]) { // 3D: 잡은 곳과 기준점 사이를 기억해요 (잡자마자 튀지 않게)
-      const ptr = roomPct(e), a = anchorOfPos(boxOfKey(u, u.room.placed[i].k), pos3d(u, i));
+      const ptr = roomPct3(e), a = anchorOfPos(boxOfKey(u, u.room.placed[i].k), pos3d(u, i));
       Object.assign(roomDrag, { three: true, dx: ptr.x - a.x, dy: ptr.y - a.y });
     }
     el.classList.add('dragging');
@@ -454,7 +456,7 @@ document.addEventListener('pointermove', e => {
     if (roomDrag.three) {
       const u = me(), p = u && u.room.placed[roomDrag.i];
       if (p) {
-        const ptr = roomPct(e);
+        const ptr = roomPct3(e);
         roomDrag.q = lockMobile(p.k, posOfAnchor(boxOfKey(u, p.k), { x: ptr.x - roomDrag.dx, y: ptr.y - roomDrag.dy }), p.y);
         if (window.cat3d) window.cat3d.moveItem(roomDrag.i, roomDrag.q); // 3D 물건이 따라오고, 손잡이는 itemrects로 따라와요
       }
@@ -498,7 +500,7 @@ function endRoomDrag(e) {
   document.querySelector('.room.editing')?.classList.remove('drop-in');
   const u = me();
   if (!u || e.type !== 'pointerup' || !overEl(e, '.room.editing')) return;
-  const ptr = roomPct(e);
+  const ptr = is3dEdit() ? roomPct3(e) : roomPct(e);
   // 3D: 손가락 조금 아래(끄는 그림의 발밑)가 기준점 · 2D: 그림 가운데가 손가락
   const pos = is3dEdit() ? lockMobile(k, posOfAnchor(boxOfKey(u, k), { x: ptr.x, y: ptr.y + 4 }))
     : { x: Math.min(90, Math.max(0, ptr.x - 6)), y: Math.min(90, Math.max(0, ptr.y - 6)) };
@@ -523,7 +525,7 @@ document.addEventListener('keydown', e => {
     saveDB();
     return;
   }
-  const roomR = el.closest('[data-room]').getBoundingClientRect(), r = el.getBoundingClientRect();
+  const roomR = el.closest('.room-scene').getBoundingClientRect(), r = el.getBoundingClientRect();
   const w = (r.width / roomR.width) * 100, h = (r.height / roomR.height) * 100;
   const cur = { x: ((r.left - roomR.left) / roomR.width) * 100, y: ((r.top - roomR.top) / roomR.height) * 100 };
   const q = { x: Math.round(Math.min(100 - w, Math.max(0, cur.x + step[0])) * 10) / 10, y: Math.round(Math.min(100 - h, Math.max(0, cur.y + step[1])) * 10) / 10 };

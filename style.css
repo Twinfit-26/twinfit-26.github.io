@@ -43,7 +43,7 @@
   --font-display: "Jua", "Pretendard Variable", "Pretendard", "Malgun Gothic", system-ui, sans-serif;
   --font-body: "Pretendard Variable", "Pretendard", "Malgun Gothic", "Apple SD Gothic Neo", system-ui, sans-serif;
 
-  --tabbar-h: 68px;
+  --tabbar-h: 92px; /* 초록 바 60 + 아래 여백 8 + 가운데 원형 버튼이 솟은 만큼 24 */
   --app-w: 460px;
 }
 
@@ -478,27 +478,61 @@ h3 { font-size: 19px; }
 .bottom-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 4px; }
 
 /* ---------- 하단 탭 ---------- */
+/* 포켓캠프식 초록 둥근 바 (2026-12-16) — 가운데 '홈'(냥이 방)은 위로 솟은 원형 버튼(.tab-center .tab-orb). 순서 운동·기록·홈·함께·꿈.
+   외곽선은 검정 대신 초록의 가장 어두운 톤(도트 스타일 기준). 숨김은 ui-hide 세션이 .ui-chrome으로 해요 */
 #tabbar {
-  position: fixed; bottom: 0; left: 50%; transform: translateX(-50%);
-  width: 100%; max-width: var(--app-w);
-  height: calc(var(--tabbar-h) + env(safe-area-inset-bottom));
-  padding: 6px 10px env(safe-area-inset-bottom);
-  display: grid; grid-template-columns: repeat(5, 1fr);
-  background: rgba(255, 255, 255, .92); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
-  border-top: 1px solid var(--line);
+  --tb-bg: #3A956C; --tb-hi: #6CC195; --tb-edge: #22654A; --tb-ink: #E8F7EE;
+  --tb-on-bg: #FFF4D9; --tb-on-ink: #22654A; --tb-orb: #FFF4D9; --tb-orb-ink: #2F8460;
+  position: fixed; left: 50%; transform: translateX(-50%);
+  bottom: calc(8px + env(safe-area-inset-bottom));
+  width: calc(100% - 20px); max-width: calc(var(--app-w) - 20px);
+  height: 60px;
+  padding: 5px 6px;
+  display: grid; grid-template-columns: repeat(5, 1fr); gap: 2px;
+  background: var(--tb-bg);
+  border: 3px solid var(--tb-edge); border-radius: 26px;
+  box-shadow: inset 0 3px 0 var(--tb-hi), inset 0 -3px 0 rgba(0, 0, 0, .12), 0 4px 0 var(--tb-edge), 0 8px 18px rgba(34, 60, 45, .28);
   z-index: 20;
 }
-.tab {
-  position: relative;
-  border: 0; background: none; border-radius: 16px;
-  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
-  color: var(--ink-3); font-size: 12px; font-weight: 700;
+#tabbar .tab {
+  position: relative; min-width: 0;
+  border: 0; background: none; border-radius: 18px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  color: var(--tb-ink); font-size: 12px; font-weight: 800; line-height: 1.1;
   -webkit-tap-highlight-color: transparent;
+  transition: background-color .15s, color .15s;
 }
-.tab svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.tab.on { color: var(--primary); }
-.tab.on svg { transform: translateY(-1px); }
-.tab .dot-live { position: absolute; top: 9px; left: calc(50% + 10px); width: 8px; height: 8px; border-radius: 50%; background: var(--mint); box-shadow: 0 0 0 2px #fff; animation: pulse 1.4s infinite; }
+#tabbar .tab > span { white-space: nowrap; }
+#tabbar .tab svg { width: 23px; height: 23px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+#tabbar .tab:active { transform: translateY(1px); }
+#tabbar .tab.on { background: var(--tb-on-bg); color: var(--tb-on-ink); box-shadow: inset 0 -2px 0 rgba(34, 101, 74, .25); }
+/* 가운데 원형 버튼: 칸 배경은 비우고 동그라미만 위로 솟아요 */
+#tabbar .tab.tab-center, #tabbar .tab.tab-center.on { background: none; box-shadow: none; justify-content: flex-end; padding-bottom: 2px; }
+#tabbar .tab-orb {
+  position: absolute; left: 50%; top: -34px; transform: translateX(-50%); /* 원 아래 그림자가 '홈' 글자를 덮지 않게 조금 위로 */
+  width: 58px; height: 58px; border-radius: 50%;
+  display: grid; place-items: center;
+  background: var(--tb-orb); color: var(--tb-orb-ink);
+  border: 3px solid var(--tb-edge);
+  box-shadow: inset 0 -4px 0 rgba(34, 101, 74, .18), inset 0 3px 0 #fff, 0 4px 0 var(--tb-edge);
+  transition: background-color .15s, color .15s;
+}
+#tabbar .tab-orb svg { width: 28px; height: 28px; stroke-width: 2.4; }
+#tabbar .tab.tab-center.on { color: var(--tb-on-bg); }
+#tabbar .tab.tab-center.on .tab-orb { background: var(--primary); color: #fff; box-shadow: inset 0 -4px 0 rgba(0, 0, 0, .16), inset 0 3px 0 rgba(255, 255, 255, .35), 0 4px 0 var(--tb-edge); }
+#tabbar .tab.tab-center:active .tab-orb { transform: translateX(-50%) translateY(2px); box-shadow: inset 0 -2px 0 rgba(34, 101, 74, .18), 0 2px 0 var(--tb-edge); }
+/* 배지: 초록 바 위에서 보이게 테두리를 바 색으로 */
+#tabbar .tab .dot-live, #tabbar .tab .dot-new { top: 5px; left: calc(50% + 9px); box-shadow: 0 0 0 2px var(--tb-bg); }
+#tabbar .tab.on .dot-new { box-shadow: 0 0 0 2px var(--tb-on-bg); }
+#tabbar .tab .tab-count { top: 2px; box-shadow: 0 0 0 2px var(--tb-bg); background: #F2A33A; color: #3A2A12; }
+#tabbar .tab.on .tab-count { box-shadow: 0 0 0 2px var(--tb-on-bg); }
+#tabbar .tab-center .dot-live, #tabbar .tab-center .dot-new { top: -34px; left: calc(50% + 16px); width: 12px; height: 12px; box-shadow: 0 0 0 2px var(--tb-edge); }
+@media (max-width: 380px) {
+  #tabbar { width: calc(100% - 12px); padding: 5px 4px; }
+  #tabbar .tab { font-size: 11px; }
+  #tabbar .tab-orb { width: 54px; height: 54px; top: -31px; }
+}
+@media (prefers-reduced-motion: reduce) { #tabbar .tab, #tabbar .tab-orb { transition: none; } }
 
 /* ---------- 모달 ---------- */
 .modal-backdrop {
@@ -1170,7 +1204,7 @@ img.full-belly { transform: scaleX(1.12); transform-origin: 50% 100%; animation:
 [data-theme="dark"] .btn:disabled, [data-theme="dark"] .walk-opt:disabled, [data-theme="dark"] .dex-cell.unknown .dex-art, [data-theme="dark"] .rank { background: #3B322C; }
 [data-theme="dark"] .btn-secondary:hover { background: #24483D; }
 [data-theme="dark"] .field input:focus, [data-theme="dark"] .field textarea:focus { background: var(--surface); }
-[data-theme="dark"] #tabbar { background: rgba(43, 35, 31, .92); }
+[data-theme="dark"] #tabbar { --tb-bg: #2B6A4E; --tb-hi: #3F8A66; --tb-edge: #123B2A; --tb-ink: #CFEBDC; --tb-on-bg: #F3E6C4; --tb-on-ink: #1A4F38; --tb-orb: #F3E6C4; --tb-orb-ink: #23704F; box-shadow: inset 0 3px 0 var(--tb-hi), 0 4px 0 var(--tb-edge), 0 8px 18px rgba(0, 0, 0, .45); }
 [data-theme="dark"] .tab .dot-live, [data-theme="dark"] .tab .dot-new { box-shadow: 0 0 0 2px var(--surface); }
 [data-theme="dark"] [data-theme="dark"] .deco-cell.on, [data-theme="dark"] .opt.on { background: #3A2A22; }
 [data-theme="dark"] .toast, [data-theme="dark"] .chart-tip, [data-theme="dark"] .room-item .count, [data-theme="dark"] .ad-label { background: #F4EAE2; color: #1F1916; }
@@ -1772,17 +1806,17 @@ body.tour-free #tabbar { z-index: 46; }
 .room .r3d { position: absolute; inset: 0; z-index: 0; opacity: 0; transition: opacity .25s ease; pointer-events: none; }
 .room.is3d .r3d { opacity: 1; }
 .r3d-canvas { display: block; width: 100%; height: 100%; }
-.room.is3d > .window, .room.is3d > .shelf, .room.is3d > .room-item, .room.is3d > .wx-fx { display: none; }
+.room.is3d .window, .room.is3d .shelf, .room.is3d .room-scene > .room-item, .room.is3d .wx-fx { display: none; }
 .room.is3d .cat-slot { bottom: auto; transform: none; translate: none; scale: none; aspect-ratio: auto; transition: left .1s linear, top .1s linear, width .1s linear, height .1s linear; }
 .room.is3d .cat-slot > :not(.care-pop):not(.nap-z) { visibility: hidden; }
 .room.is3d .cat-btn::after { display: none; }
 .room.is3d .cat-slot .nap-z { position: absolute; right: 0; top: 0; }
 .room.is3d .cat-btn:focus-visible { outline-offset: 2px; }
 /* 3D 꾸미기: 3D 물건 위에 투명 손잡이 (decor.js handleRect · cat3d 'itemrects'). 끌기·화살표·Delete·✕는 2D와 같아요 */
-.room.is3d.editing > .room-item, .room.is3d.editing > .room-deco { display: block; background: transparent; padding: 0; border-radius: 10px; filter: none; transition: left .08s linear, top .08s linear, width .08s linear, height .08s linear; }
-.room.is3d.editing > .room-item > :not(.deco-x), .room.is3d.editing > .room-deco > :not(.deco-x) { visibility: hidden; }
-.room.is3d.editing > .dragging { transform: none; box-shadow: none; transition: none; outline-style: solid; background: rgba(255, 255, 255, .14); }
-.room.is3d.editing > .deco-mobile::before { display: none; }
+.room.is3d.editing .room-scene > .room-item, .room.is3d.editing .room-scene > .room-deco { display: block; background: transparent; padding: 0; border-radius: 10px; filter: none; transition: left .08s linear, top .08s linear, width .08s linear, height .08s linear; }
+.room.is3d.editing .room-scene > .room-item > :not(.deco-x), .room.is3d.editing .room-scene > .room-deco > :not(.deco-x) { visibility: hidden; }
+.room.is3d.editing .room-scene > .dragging { transform: none; box-shadow: none; transition: none; outline-style: solid; background: rgba(255, 255, 255, .14); }
+.room.is3d.editing .room-scene > .deco-mobile::before { display: none; }
 
 /* =========================================================
    71번 치장 보관함 · 방 배치 저장 (decor.js)

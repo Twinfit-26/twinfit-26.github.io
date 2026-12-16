@@ -519,6 +519,7 @@ function renderCrash(err) {
       </div>
     </section>`;
   el.classList.toggle('no-tabbar', !u);
+  document.body.classList.remove('home-full', 'home-editing');
   state.prevView = null;
   try { renderTabbar(u); } catch (e) { document.getElementById('tabbar').hidden = true; }
 }
@@ -534,6 +535,9 @@ function renderView() {
   if (state.prevView === state.view && el.firstChild) patchHTML(el, html);
   else el.innerHTML = html;
   el.classList.toggle('no-tabbar', !u);
+  const full = !!u && el.querySelector('.home-stage') !== null;
+  document.body.classList.toggle('home-full', full); // 홈 전체화면 냥이 방 (home-full.css)
+  document.body.classList.toggle('home-editing', full && !!state.roomEdit);
   if (state.prevView !== state.view) {
     el.style.animation = 'none'; void el.offsetHeight; el.style.animation = '';
     if (state.prevView && typeof PFX !== 'undefined') PFX.dissolve(el); // 도트 픽셀 디졸브(연출 줄이기면 안 해요)
@@ -542,6 +546,8 @@ function renderView() {
   }
   renderTabbar(u);
   afterRender(u);
+  const tm = u && document.querySelector('#modal-root .today-modal'); // 홈 '오늘' 창: 창 안에서 받기·출석을 누르면 내용도 새로 (features.js homeTodayModal)
+  if (tm) tm.innerHTML = todayModalInner(u);
   if (state.levelUps.length) setTimeout(showLevelUps, 350);
   else if (u && u.league.result && state.view === 'home') setTimeout(showLeagueResult, 600);
   else if (u && u.raids && state.view === 'home' && syncRaids(u).result) setTimeout(showRaidResult, 600);
@@ -610,12 +616,18 @@ function renderTabbar(u) {
   // 빨간 점 규칙 (UI 개선 2단계): '지금 받을 보상'이 있을 때만 — 출석 도장, 퀘스트·월정액 받기, 산책 선물. 친구 소식은 숫자 배지로 따로 보여줘요
   const claim = claimableCount(u) > 0 || !attendedToday(u) || walkState(u) === 'back';
   const inbox = isOpen(u, 'friends') ? friendInboxCount(u) : 0; // 함께 탭: 친구 새 소식은 초록 숫자
-  bar.innerHTML = TABS.map(([v, label]) => {
+  // 포켓캠프식 초록 바 (2026-12-16): 가운데 '홈'(냥이 방)이 위로 솟은 원형 버튼. 순서 운동·기록·홈·함께·꿈 (TABS는 그대로)
+  bar.classList.add('ui-chrome'); // ui-hide 세션이 이 클래스로 숨겨요
+  const order = ['exercise', 'record', 'home', 'together', 'dream'];
+  const tabs = order.map(v => TABS.find(t => t[0] === v)).filter(Boolean);
+  bar.innerHTML = tabs.map(([v, label]) => {
     const on = cur === v;
+    const center = v === 'home';
     const live = v === 'exercise' && (u.active || u.stageRun) ? '<i class="dot-live" aria-label="운동 중"></i>'
       : v === 'home' && claim ? '<i class="dot-new" aria-label="받을 보상 있음"></i>'
       : v === 'together' && inbox ? `<i class="tab-count num" aria-label="새 소식 ${inbox}개">${inbox}</i>` : '';
-    return `<button class="tab${on ? ' on' : ''}" data-nav="${v}"${state.view === v ? ' aria-current="page"' : ''}>${ICON[v]}<span>${label}</span>${live}</button>`;
+    const icon = center ? `<span class="tab-orb" aria-hidden="true">${ICON[v]}</span>` : ICON[v];
+    return `<button class="tab${center ? ' tab-center' : ''}${on ? ' on' : ''}" data-nav="${v}"${state.view === v ? ' aria-current="page"' : ''}>${icon}<span>${label}</span>${live}</button>`;
   }).join('');
 }
 
@@ -671,6 +683,10 @@ function loadCat3d() {
         state.cat3dRect = r;
         const b = document.querySelector('.room.is3d .cat-slot');
         if (b) Object.assign(b.style, { left: r.x + '%', top: r.y + '%', width: r.w + '%', height: r.h + '%' });
+        const bb = document.querySelector('.room.is3d .room-bubble');           // 말풍선은 고양이 머리 위를 따라가요
+        if (bb) bb.setAttribute('style', bubblePos(r));
+        const rb = document.querySelector('.room.is3d .ring-box');               // 돌봄 버튼 고리도 고양이 둘레로
+        if (rb) rb.setAttribute('style', ringPos(r));
       });
       c.on('itemrects', rects => placeHandles(rects)); // 꾸미는 중: 3D 물건 위 투명 손잡이 (decor.js)
       c.on('fallback', ({ reason }) => stop3d(reason));
@@ -700,7 +716,7 @@ function sync3d(u) {
       if (c.state !== 'ready') return;
       // 돌봄 반응을 먼저: 행동을 고르면 메뉴가 닫히며 혼자 돌아다니기가 켜지는데, 반응이 끝난 뒤에 돌아다녀요
       const fx = state.careFx;
-      if (fx && fx.until > Date.now() && state.cat3dFx !== fx) { state.cat3dFx = fx; c.react(fx.kind); }
+      if (fx && fx.until > Date.now() && state.cat3dFx !== fx) { state.cat3dFx = fx; const r = c.react(fx.kind); if (typeof uiHold === 'function') uiHold(r); } // 숨긴 UI는 3D 반응이 끝나면 보여요(ui-hide.js)
       c.setAuto(!state.careOpen);           // 돌봄 버튼이 열리면 가운데로 와서 사용자를 봐요
     });
   }).catch(e => { console.info('3D를 불러오지 못했어요:', e && e.message); stop3d('load-failed'); });
@@ -890,26 +906,22 @@ function viewHome(u) {
   careBeforeHome(u); // 59·60·52번: 포만감·친밀도를 지금까지 계산하고, 단계 변화·첫 인사를 정해요
   const bubble = homeBubble(u, ws, mood, st); // 말풍선 순서: 돌봄 반응 > 단계 변화 > 배고픔 > 산책 > 휴식일 > 첫 인사 > 평소 (care.js)
 
-  return `
-  ${appBar(u)}
-  <header class="topbar">
-    <div><p class="hello">안녕하세요, <b>${esc(nameOf(u))}</b>님</p><h2 class="stage-name">${st.name}</h2></div>
-    ${mood ? `<span class="mood-chip" title="오늘 식단·물에 따른 기분">${mood.emoji} ${mood.name}</span>` : ''}
-  </header>
-  ${u.active ? activeBanner(u) : ''}
-  ${u.stageRun ? stageBanner(u) : ''}
-  <section class="card room-card home-room">
-    <div class="bubble">${bubble}</div>
-    ${roomHTML(u, p, pop)}
-    ${roomEditBar(u) /* 71번 꾸미기 도구·보관함 시트 (decor.js) */}
-  </section>
-  <div class="action-row home-actions">
-    <button class="btn btn-primary btn-lg" data-nav="exercise">${u.active || u.stageRun ? '▶ 운동 이어서' : '🏃 운동 시작'}</button>
-    <button class="btn btn-secondary btn-lg" data-action="log-weight">⚖️ 체중 기록</button>
-  </div>
-  ${basketCard(u) /* ③ 꿈 바구니·오늘 남은 운동 보상 (rewards.js) */}
-  ${todayCard(u)}
-  ${progressCard(u, p)}`;
+  // 홈 전체화면 (2026-12-16, 포켓캠프식): 화면 전체가 냥이 방이고, 버튼은 방 위에 떠 있어요 (body.home-full, style.css '홈 전체화면')
+  // - 위: 상단 바(프로필·레벨·재화) · 이름표(체형 이름·기분) · 운동 중 알약 · 왼쪽 돌봄 카드
+  // - 방 안: 고양이 머리 위 말풍선 · 왼쪽 아래 모아 받기 · 오른쪽 아래 접힌 바로가기(오늘·체중·퀘스트·일기·꾸미기·도감)
+  // - 예전 방 아래 카드(오늘 할 일·꿈 바구니·진행률)는 바로가기 '오늘' 창으로 옮겼어요 (features.js homeTodayModal)
+  return `<div class="home-stage">
+    ${roomHTML(u, p, pop, bubble)}
+    <div class="home-hud">
+      ${appBar(u)}
+      <div class="hud-row">
+        <p class="hud-name"><b class="stage-name">${st.name}</b>${mood ? `<span class="mood-chip" title="오늘 식단·물에 따른 기분">${mood.emoji} ${mood.name}</span>` : ''}</p>
+        ${u.active ? activeBanner(u) : ''}
+        ${u.stageRun ? stageBanner(u) : ''}
+      </div>
+    </div>
+    <div class="home-edit${state.roomEdit && careable(u) ? ' on' : ''}">${roomEditBar(u) /* 71번 꾸미기 도구·보관함 시트 (decor.js) */}</div>
+  </div>`;
 }
 
 /* 8번 BMI: 설정에서 고른 방식으로 보여줘요 (체형으로만 / 진행률만 / 숫자) */
@@ -1692,6 +1704,8 @@ Object.assign(forms, featureForms); // features.js 의 폼 (일기, 키)
 document.addEventListener('click', e => {
   Sound.syncBgm(); // 브라우저는 클릭이 있어야 소리를 낼 수 있어요
   const nav = e.target.closest('[data-nav]');
+  // 홈 '오늘' 창 안에서 다른 화면으로 가는 버튼은 창을 닫고 가요 (features.js homeTodayModal)
+  if (e.target.closest('.today-modal [data-nav], .today-modal [data-action="go-card"]')) closeModal();
   if (nav) { go(nav.dataset.nav); return; }
   const el = e.target.closest('[data-action]');
   if (!el) return;

@@ -12,7 +12,7 @@
   image-rendering: pixelated;
 }
 /* 고양이·손님 등 다른 그림은 원래대로 (도트 그림은 각자 pixelated 를 걸어요) */
-.room:not(.is3d) > * { image-rendering: auto; }
+.room:not(.is3d) > *, .room:not(.is3d) > .room-scene > * { image-rendering: auto; }
 .room.bg-spring:not(.is3d)  { background-image: url(assets/pixel/room/bg-spring.png); }
 .room.bg-summer:not(.is3d)  { background-image: url(assets/pixel/room/bg-summer.png); }
 .room.bg-autumn:not(.is3d)  { background-image: url(assets/pixel/room/bg-autumn.png); }
@@ -26,12 +26,12 @@
 .room.bg-candy:not(.is3d)   { background-image: url(assets/pixel/room/bg-candy.png); }
 
 /* 창 유리: 그림 속 창틀 안쪽에 딱 맞춰요. 하늘은 3단 띠 (날씨가 켜지면 weather 쪽 하늘) */
-.room:not(.is3d) > .window {
+.room:not(.is3d) > .window, .room:not(.is3d) > .room-scene > .window {
   left: 60%; right: auto; top: 10.303%; width: 19.5%; height: 18.788%; aspect-ratio: auto;
   border-radius: 0; box-shadow: none; opacity: 1;
 }
-.room:not(.is3d) > .window::before { width: 5.13%; background: var(--px-muntin, #E2DDE6); }
-.room:not(.is3d) > .window::after { height: 6.45%; background: var(--px-muntin, #E2DDE6); }
+.room:not(.is3d) > .window::before, .room:not(.is3d) > .room-scene > .window::before { width: 5.13%; background: var(--px-muntin, #E2DDE6); }
+.room:not(.is3d) > .window::after, .room:not(.is3d) > .room-scene > .window::after { height: 6.45%; background: var(--px-muntin, #E2DDE6); }
 .room.bg-room    { --sky: linear-gradient(#9CD6FF 0 34%, #BFE6FF 34% 68%, #DEF3FF 68%); }
 .room.bg-spring  { --sky: linear-gradient(#FFC2D4 0 34%, #FFDCE6 34% 68%, #EAF6FF 68%); }
 .room.bg-summer  { --sky: linear-gradient(#6CC4FF 0 34%, #A8DEFF 34% 68%, #D6F2FF 68%); }
@@ -46,14 +46,14 @@
 .room.bg-candy   { --sky: linear-gradient(#FFB7D9 0 34%, #E2D4F2 34% 68%, #C4F1FF 68%); }
 
 /* 선반은 그림에 있어요 */
-.room:not(.is3d) > .shelf { display: none; }
+.room:not(.is3d) > .shelf, .room:not(.is3d) > .room-scene > .shelf { display: none; }
 
 /* 방 물건 도트 그림 */
 .room:not(.is3d) .room-item img.px-item { image-rendering: pixelated; }
-.room:not(.is3d) > .room-item.slot-shelf { right: auto; left: 17%; bottom: 54.8%; }  /* 선반 윗면 */
-.room:not(.is3d) > .room-item.slot-sill { right: auto; top: auto; left: 63%; bottom: 65.5%; }  /* 바깥 창턱 */
+.room:not(.is3d) > .room-item.slot-shelf, .room:not(.is3d) > .room-scene > .room-item.slot-shelf { right: auto; left: 17%; bottom: 54.8%; }  /* 선반 윗면 */
+.room:not(.is3d) > .room-item.slot-sill, .room:not(.is3d) > .room-scene > .room-item.slot-sill { right: auto; top: auto; left: 63%; bottom: 65.5%; }  /* 바깥 창턱 */
 
 /* 꿈 뽑기 배너(.banner-art, 16:9)는 방(4:3.3)보다 납작해서, 늘이지 않고 아래쪽(바닥·러그)이 보이게 잘라요.
    창 유리 칸은 잘린 위쪽에 있어서 배너에서는 숨겨요 */
 .banner-art.room:not(.is3d) { background-size: 100% auto; background-position: 50% 100%; }
-.banner-art.room:not(.is3d) > .window { display: none; }
+.banner-art.room:not(.is3d) .window { display: none; }

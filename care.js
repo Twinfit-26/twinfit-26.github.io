@@ -299,6 +299,7 @@ function bondInfoModal(u) {
 function careReact(kind, text, fx) {
   state.careSay = { text, until: Date.now() + 6000 };
   state.careFx = { kind: fx || kind, until: Date.now() + 1600 };
+  if (typeof uiHide === 'function') uiHide('cat'); // 고양이가 반응하는 동안 UI를 숨겨요(ui-hide.js, 끝나면 저절로 보여요)
 }
 /* 받침이 있으면 '이', 없으면 '가' (간식이 · 사료가) */
 function josaIGa(word) {

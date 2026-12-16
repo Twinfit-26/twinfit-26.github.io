@@ -35,6 +35,10 @@ const SPOTS = {
   ball: { x: BALL_HOME.x, z: BALL_HOME.z - 0.32 },
 };
 const CAM = { fov: 30, pos: [0, 1.05, 3.4], target: [0, 0.62, -0.2] };
+// 세로 화면(홈 전체화면, 2026-12-16): 더 높은 곳에서 내려다보는 2.5D 각도. 방 폭 중 width(약 2.3)만 보이고 냥이를 살짝 따라가요.
+// 숫자는 시야 계산(화면 위 24% = HUD 아래 벽 y≈1.8, 냥이 바닥 z 0.1 → 화면 66%, 탭바 85% = 바닥 z≈1.25)으로 골랐어요
+const CAM_P = { pos: [0, 3.4, 3.9], target: [0, 0.7, -0.3], width: 2.3, pan: 0.3, follow: 0.5 };
+const WALL_H = 3.4;                                       // 벽은 세로 화면 위까지 보이게 ROOM.h보다 높게
 const TURN_SPEED = Math.PI;                             // 제자리 돌기 초당 180도
 
 /* ---------- 장면 ---------- */
@@ -45,6 +49,10 @@ let spec = null, life = null, mem = null;
 
 /* ---------- 고양이 ---------- */
 let rig, mesh, mixer, bones = {}, GAIT = {}, INFO = {};
+// refCam: 저장된 물건 자리(화면 %)를 3D로 바꿀 때만 쓰는 기준 카메라(예전 4:2.7 방 그대로, 그리지 않아요).
+// 화면 비율·냥이 따라가기와 상관없이 물건 자리가 늘 같아요. 화면에 보이는 자리(고양이 칸·손잡이)는 camera로 계산
+let refCam = null, portrait = false, camX = 0;
+const _look = { x: 0, y: 0, z: 0 };
 let meshes = [], catRoot = null, skinId = 'basic', skinP = null;   // meshes: 고양이(스킨)의 모든 메시, mesh: 몸(눈 찾기·체형)
 const layers = { body: {}, tail: {} };
 let cur = { body: null, tail: null }, curName = 'idle', tailMode = null;
@@ -264,6 +272,10 @@ async function build(skin) {
   camera = new T.PerspectiveCamera(CAM.fov, 4 / 2.7, 0.05, 30);
   camera.position.set(...CAM.pos);
   camera.lookAt(new T.Vector3(...CAM.target));
+  refCam = new T.PerspectiveCamera(CAM.fov, 4 / 2.7, 0.05, 30);
+  refCam.position.set(...CAM.pos);
+  refCam.lookAt(new T.Vector3(...CAM.target));
+  refCam.updateMatrixWorld(); refCam.updateProjectionMatrix();
 
   hemi = new T.HemisphereLight(0xFFF8F0, 0xE9C9A9, 1.5);
   key = new T.DirectionalLight(0xFFF1E0, 2.0);
@@ -293,10 +305,10 @@ function buildRoom() {
   mats.floor = clay(0xF3D8BA, { roughness: 0.9 });
   mats.frame = clay(0xEBD3BA);
   const W = ROOM.x1 - ROOM.x0, D = ROOM.z1 - ROOM.z0;
-  roomGroup.add(box(W + 2, 0.1, D + 1.2, mats.floor, 0, -0.05, (ROOM.z0 + ROOM.z1) / 2 + 0.4));
-  roomGroup.add(box(W + 2.4, ROOM.h, 0.08, mats.wall, 0, ROOM.h / 2, ROOM.z0 - 0.04));
-  roomGroup.add(box(0.08, ROOM.h, D + 0.6, mats.side, ROOM.x0 - 0.04, ROOM.h / 2, (ROOM.z0 + ROOM.z1) / 2 - 0.3));
-  roomGroup.add(box(0.08, ROOM.h, D + 0.6, mats.side, ROOM.x1 + 0.04, ROOM.h / 2, (ROOM.z0 + ROOM.z1) / 2 - 0.3));
+  roomGroup.add(box(W + 2, 0.1, D + 2.6, mats.floor, 0, -0.05, (ROOM.z0 + ROOM.z1) / 2 + 1.1)); // 세로 화면 아래까지 바닥
+  roomGroup.add(box(W + 2.4, WALL_H, 0.08, mats.wall, 0, WALL_H / 2, ROOM.z0 - 0.04));
+  roomGroup.add(box(0.08, WALL_H, D + 0.6, mats.side, ROOM.x0 - 0.04, WALL_H / 2, (ROOM.z0 + ROOM.z1) / 2 - 0.3));
+  roomGroup.add(box(0.08, WALL_H, D + 0.6, mats.side, ROOM.x1 + 0.04, WALL_H / 2, (ROOM.z0 + ROOM.z1) / 2 - 0.3));
   // 걸레받이 (바닥과 벽 사이 선)
   mats.edge = clay(0xE9C9A6);
   roomGroup.add(box(W + 2.4, 0.06, 0.03, mats.edge, 0, 0.03, ROOM.z0 + 0.015));
@@ -702,9 +714,8 @@ function makeMobile(src, s) {
 /* 화면 % → 카메라 광선이 닿는 곳. 서는 물건: 바닥·선반·창턱·벽 받침 / 거는 물건: 벽 / 모빌: 천장 */
 const _ray = () => new T.Raycaster();
 function rayAt(ax, ay) {
-  camera.updateMatrixWorld();
   const rc = _ray();
-  rc.setFromCamera(new T.Vector2((ax / 100) * 2 - 1, 1 - (ay / 100) * 2), camera);
+  rc.setFromCamera(new T.Vector2((ax / 100) * 2 - 1, 1 - (ay / 100) * 2), refCam); // 저장 자리는 늘 기준 카메라로
   return rc.ray;
 }
 const atY = (ray, y) => { const t = (y - ray.origin.y) / ray.direction.y; return ray.origin.clone().addScaledVector(ray.direction, t); };
@@ -808,8 +819,20 @@ function anchorOf(i) {
   if (a) return a;
   r.obj.updateMatrixWorld(true);
   const b = new T.Box3().setFromObject(r.obj), fy = r.it.box ? r.it.box.fy : 0.5;
-  const p = new T.Vector3((b.min.x + b.max.x) / 2, b.max.y - (b.max.y - b.min.y) * fy, (b.min.z + b.max.z) / 2).project(camera);
+  const p = new T.Vector3((b.min.x + b.max.x) / 2, b.max.y - (b.max.y - b.min.y) * fy, (b.min.z + b.max.z) / 2).project(refCam);
   return { x: +((p.x + 1) * 50).toFixed(1), y: +((1 - p.y) * 50).toFixed(1) };
+}
+/** 화면 %(지금 카메라) → 저장 기준 %(refCam). 꾸미기 끌기에서 손가락 자리를 바꿀 때 (decor.js roomPct3)
+    손가락이 가리키는 바닥(또는 뒷벽) 점을 찾아 기준 카메라로 다시 비춰요 */
+function toRef(p) {
+  if (!camera || !refCam || !p) return p;
+  camera.updateMatrixWorld();
+  const rc = _ray();
+  rc.setFromCamera(new T.Vector2((p.x / 100) * 2 - 1, 1 - (p.y / 100) * 2), camera);
+  const w = atZ(rc.ray, ROOM.z0);
+  const q = w.y < 0.3 && rc.ray.direction.y < 0 ? atY(rc.ray, 0) : w;
+  const v = q.project(refCam);
+  return { x: +((v.x + 1) * 50).toFixed(1), y: +((1 - v.y) * 50).toFixed(1) };
 }
 /* 꾸미는 중: 물건마다 화면 상자(캔버스 안 %) → 앱이 투명 손잡이를 그 위에 둬요 */
 function updateItemRects(dt) {
@@ -1100,11 +1123,30 @@ function resize() {
   if (!w || !h) return;
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
-  // 방 폭을 지키게: 기준 비율(4:2.7)보다 좁으면 시야각을 넓혀요
-  const base = 4 / 2.7;
-  camera.fov = camera.aspect < base ? 2 * Math.atan(Math.tan((CAM.fov * Math.PI) / 360) * (base / camera.aspect)) * (180 / Math.PI) : CAM.fov;
+  portrait = camera.aspect < 0.85;
+  if (portrait) {
+    // 세로 화면(홈 전체화면): 내려다보는 각도로, 방 폭 중 CAM_P.width만 보이게
+    const d = Math.hypot(CAM_P.pos[0] - CAM_P.target[0], CAM_P.pos[1] - CAM_P.target[1], CAM_P.pos[2] - CAM_P.target[2]);
+    camera.fov = 2 * Math.atan(CAM_P.width / 2 / d / camera.aspect) * (180 / Math.PI);
+  } else {
+    // 방 폭을 지키게: 기준 비율(4:2.7)보다 좁으면 시야각을 넓혀요
+    const base = 4 / 2.7;
+    camera.fov = camera.aspect < base ? 2 * Math.atan(Math.tan((CAM.fov * Math.PI) / 360) * (base / camera.aspect)) * (180 / Math.PI) : CAM.fov;
+  }
+  aimCamera(0, true);
   camera.updateProjectionMatrix();
   if (recs.length) { recs.forEach(placeRec); rectsT = 0; }      // 물건 자리는 화면 % 기준이라 비율이 바뀌면 다시 잡아요
+}
+/** 카메라 자리: 세로 화면이면 높은 곳에서 내려다보고 냥이 좌우를 살짝(follow배, ±pan) 따라가요. 꾸미는 중엔 가운데 고정 */
+function aimCamera(dt, snap) {
+  const B = portrait ? CAM_P : CAM;
+  const want = portrait && rig && !(spec && spec.editing) ? clampN(rig.position.x * CAM_P.follow, -CAM_P.pan, CAM_P.pan) : 0;
+  const next = snap ? want : camX + (want - camX) * Math.min(1, dt * 1.6);
+  if (!snap && Math.abs(next - camX) < 1e-4) return;
+  camX = next;
+  camera.position.set(B.pos[0] + camX, B.pos[1], B.pos[2]);
+  _look.x = B.target[0] + camX; _look.y = B.target[1]; _look.z = B.target[2];
+  camera.lookAt(_look.x, _look.y, _look.z);
 }
 let elapsed = 0, sleepSkip = 0;
 function frame() {
@@ -1126,6 +1168,7 @@ function frame() {
   updateBlink(dt);
   updateBody(dt);
   updateProps(dt, elapsed);
+  aimCamera(dt);
   renderer.render(scene, camera);
   updateRect(dt);
   updateItemRects(dt);
@@ -1143,7 +1186,7 @@ const cat3d = {
   // 시험·고장 찾기용 (앱은 쓰지 않아요)
   get _debug() { return rig && { x: +rig.position.x.toFixed(3), z: +rig.position.z.toFixed(3), yaw: +rig.rotation.y.toFixed(2), motion: motion && { phase: motion.phase, pts: motion.pts, run: motion.run }, spots: SPOTS, act: curName, step: stepFx, auto, life }; },
   check, get state() { return st; }, mount, update, unmount, dispose, play, moveTo, act, react, setAuto, setBody, setSkin, hasSkin, catRect, look, on, off, stats,
-  moveItem, anchorOf,
+  moveItem, anchorOf, toRef,
 };
 window.cat3d = cat3d;
 export default cat3d;

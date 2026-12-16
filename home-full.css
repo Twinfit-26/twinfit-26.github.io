@@ -1,0 +1,141 @@
+/* =========================================================
+   홈 전체화면 냥이 방 (UI 전면 개편 2026-12-16, 포켓캠프식)
+   - body.home-full (app.js renderView): 홈 화면 전체가 냥이 방이고, 버튼은 방 위에 떠 있어요.
+   - 구조 (app.js viewHome):
+       .home-stage (화면 고정)
+         .room (화면 가득) ─ .r3d(3D 캔버스) · .room-scene(방 안 그림) · .care-card · .room-claim · .room-quick
+         .home-hud (위: 상단 바 · 이름표 · 운동 중 알약)
+         .home-edit (꾸미는 중일 때 아래 보관함 시트)
+   - 2D 도트 방: .room-scene이 원래 방 비율(200×165)을 지키고, 그 뒤에 세로로 긴 그림
+     assets/pixel/room/bg-<id>-tall.png (200×689, 원래 방이 y 324~489)을 깔아 위로 벽·아래로 마루가 이어져요.
+     숫자 324·689는 web/tools/pixel_room.py 의 TALL_TOP·TALL_BOT 와 같아야 해요.
+   - 3D 방: .room-scene은 방 전체. 카메라는 cat3d.js 가 세로 화면이면 위에서 내려다보고 냥이를 살짝 따라가요.
+   ========================================================= */
+.room-scene { position: absolute; inset: 0; }
+/* 돌봄 버튼 고리 칸: 2D는 방 칸 전체, 3D는 고양이 둘레(features.js ringPos 인라인 style) */
+.ring-box { position: absolute; inset: 0; z-index: 4; pointer-events: none; }
+
+body.home-full { overflow: hidden; overscroll-behavior: none; }
+body.home-full #view { padding: 0; animation-name: home-in; }
+@keyframes home-in { from { opacity: 0; } to { opacity: 1; } }
+
+.home-stage {
+  --hud-top: calc(10px + env(safe-area-inset-top));
+  --hud-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 10px);
+  position: fixed; top: 0; bottom: 0; left: 0; right: 0;
+  margin: 0 auto; max-width: var(--app-w); overflow: hidden;
+}
+/* 꾸미는 중: 보관함 시트가 하단 메뉴 위로 올라와요 */
+body.home-editing .home-stage { z-index: 30; }
+.home-stage > .room { position: absolute; inset: 0; aspect-ratio: auto; border-radius: 0; }
+.home-stage > .room.editing { box-shadow: inset 0 0 0 4px var(--primary); }
+
+/* ---------- 2D 도트 방: 세로로 긴 배경 ---------- */
+.home-stage > .room:not(.is3d) { background: #2b2326 none; }
+.home-stage > .room:not(.is3d) > .room-scene {
+  inset: auto; left: 0; right: 0; bottom: calc(var(--hud-bottom) + 8%);
+  aspect-ratio: 200 / 165;
+}
+.home-stage > .room:not(.is3d) > .room-scene::before {
+  content: ""; position: absolute; left: 0; width: 100%;
+  top: calc(-324 / 165 * 100%); height: calc(689 / 165 * 100%);
+  background: url(assets/pixel/room/bg-room-tall.png) 0 0 / 100% 100% no-repeat;
+  image-rendering: pixelated; pointer-events: none;
+}
+.home-stage > .room.bg-spring:not(.is3d)  > .room-scene::before { background-image: url(assets/pixel/room/bg-spring-tall.png); }
+.home-stage > .room.bg-summer:not(.is3d)  > .room-scene::before { background-image: url(assets/pixel/room/bg-summer-tall.png); }
+.home-stage > .room.bg-autumn:not(.is3d)  > .room-scene::before { background-image: url(assets/pixel/room/bg-autumn-tall.png); }
+.home-stage > .room.bg-winter:not(.is3d)  > .room-scene::before { background-image: url(assets/pixel/room/bg-winter-tall.png); }
+.home-stage > .room.bg-beach:not(.is3d)   > .room-scene::before { background-image: url(assets/pixel/room/bg-beach-tall.png); }
+.home-stage > .room.bg-forest:not(.is3d)  > .room-scene::before { background-image: url(assets/pixel/room/bg-forest-tall.png); }
+.home-stage > .room.bg-starry:not(.is3d)  > .room-scene::before { background-image: url(assets/pixel/room/bg-starry-tall.png); }
+.home-stage > .room.bg-aurora:not(.is3d)  > .room-scene::before { background-image: url(assets/pixel/room/bg-aurora-tall.png); }
+.home-stage > .room.bg-lantern:not(.is3d) > .room-scene::before { background-image: url(assets/pixel/room/bg-lantern-tall.png); }
+.home-stage > .room.bg-cloud:not(.is3d)   > .room-scene::before { background-image: url(assets/pixel/room/bg-cloud-tall.png); }
+.home-stage > .room.bg-candy:not(.is3d)   > .room-scene::before { background-image: url(assets/pixel/room/bg-candy-tall.png); }
+
+/* ---------- 말풍선: 고양이 머리 위 ---------- */
+.room-bubble {
+  position: absolute; z-index: 5; margin: 0;
+  width: max-content; max-width: 58%; padding: 8px 13px;
+  font-size: 15px; line-height: 1.3;
+  transform: translate(-50%, calc(-100% - 10px));
+  box-shadow: 0 3px 10px rgba(91, 58, 41, .16);
+  transition: left .1s linear, top .1s linear;
+}
+.home-stage .room:not(.is3d) .room-bubble { left: 50%; top: 6%; }
+.home-stage .room.is3d .room-bubble:not([style]) { left: 50%; top: 52%; }  /* 3D 고양이 자리를 받기 전 */
+.room-bubble::after { bottom: -9px; }
+
+/* ---------- 위 HUD ---------- */
+.home-hud {
+  position: absolute; top: 0; left: 0; right: 0; z-index: 6;
+  padding: var(--hud-top) 12px 0;
+  pointer-events: none;
+}
+.home-hud > *, .hud-row > * { pointer-events: auto; }
+/* 상단 바: 화면 맨 위에 붙이고(노치 자리 포함) 좌우 여백을 줄여 재화 칩 3개가 390px에 들어가게 */
+.home-hud .appbar { position: relative; top: auto; margin: calc(-1 * var(--hud-top)) -12px 0; padding: calc(var(--hud-top) - 4px) 10px 6px; gap: 6px; }
+.home-hud .wallet { gap: 4px; }
+.hud-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; margin-top: 8px; pointer-events: none; }
+.hud-name {
+  margin: 0; display: inline-flex; align-items: center; gap: 6px; min-width: 0;
+  padding: 3px 4px 3px 12px; border-radius: 999px;
+  background: rgba(255, 255, 255, .9); box-shadow: 0 2px 8px rgba(91, 58, 41, .14);
+}
+.hud-name .stage-name { font-family: var(--font-display); font-size: 16px; font-weight: 400; white-space: nowrap; }
+.hud-name .mood-chip { padding: 3px 9px; font-size: 12px; }
+.hud-name:not(:has(.mood-chip)) { padding-right: 12px; }
+.hud-row .active-banner {
+  width: auto; max-width: 60%; margin: 0 0 0 auto; padding: 7px 12px;
+  border-radius: 999px; font-size: 12px; box-shadow: 0 2px 8px rgba(91, 58, 41, .14);
+}
+.hud-row .active-banner > span:first-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hud-row .active-banner > span:last-child { display: none; }  /* '이어서 보기 ›' — 알약 전체가 버튼이라 줄여요 */
+[data-theme="dark"] .hud-name { background: rgba(40, 32, 30, .88); }
+
+/* 돌봄 카드: 이름표 아래 왼쪽 */
+.home-stage .care-card { top: calc(var(--hud-top) + 92px); left: 12px; width: 46%; max-width: 200px; }
+
+/* ---------- 아래: 모아 받기(왼쪽) · 접힌 바로가기(오른쪽) ---------- */
+.home-stage .room-claim { top: auto; left: 12px; bottom: calc(var(--hud-bottom) + 6px); z-index: 7; }
+.home-stage .room-quick {
+  top: auto; right: 12px; bottom: var(--hud-bottom); z-index: 7;
+  align-items: flex-end; gap: 8px;
+}
+.rq-label { display: none; }
+.rq-list { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; animation: rq-open .22s cubic-bezier(.34, 1.56, .64, 1) both; transform-origin: 100% 100%; }
+@keyframes rq-open { from { opacity: 0; transform: translateY(14px) scale(.9); } to { opacity: 1; transform: none; } }
+.home-stage .rq-btn { width: 44px; height: 44px; font-size: 21px; }
+.home-stage .rq-list .rq-btn {
+  width: auto; min-width: 44px; padding: 0 5px 0 12px; gap: 6px;
+  display: inline-flex; align-items: center; justify-content: flex-end; border-radius: 999px;
+}
+.home-stage .rq-list .rq-label { display: inline; font-size: 13px; font-weight: 800; color: var(--ink); white-space: nowrap; }
+.home-stage .rq-list .rq-btn > span { width: 34px; text-align: center; }
+/* 접힌 버튼: 하단 메뉴와 같은 초록 톤 (포켓캠프 오른쪽 아래 네모 버튼) */
+.rq-toggle.rq-btn {
+  width: 52px; height: 52px; font-size: 22px; color: #2F8460;
+  background: #FFF4D9; border: 3px solid #22654A;
+  box-shadow: inset 0 -3px 0 rgba(34, 101, 74, .18), 0 3px 0 #22654A, 0 6px 14px rgba(34, 60, 45, .25);
+}
+.room-quick.open .rq-toggle { background: #3A956C; color: #FFF4D9; }
+.rq-dot { position: absolute; top: -2px; right: -2px; width: 13px; height: 13px; border-radius: 50%; background: #E5584B; box-shadow: 0 0 0 2px #FFF4D9; }
+[data-theme="dark"] .home-stage .rq-list .rq-btn { background: rgba(40, 32, 30, .9); }
+
+/* ---------- 꾸미기 시트 ---------- */
+.home-edit { position: absolute; left: 0; right: 0; bottom: 0; z-index: 8; }
+.home-edit:not(.on) { display: none; }
+.home-edit.on {
+  max-height: 48%; overflow: auto; overscroll-behavior: contain;
+  padding: 10px 12px calc(12px + env(safe-area-inset-bottom));
+  background: var(--surface); border-radius: 22px 22px 0 0;
+  box-shadow: 0 -6px 20px rgba(40, 30, 25, .18);
+}
+/* 꾸미는 중에는 위 HUD·바로가기를 접어 방을 넓게 */
+.home-stage:has(.room.editing) .hud-row { display: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .rq-list { animation: none; }
+  .room-bubble { transition: none; }
+}
