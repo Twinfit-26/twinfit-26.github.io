@@ -613,20 +613,40 @@ const Sound = {
     const c = this.ctx, o = c.createOscillator(), g = c.createGain();
     o.type = type; o.frequency.value = f;
     g.gain.setValueAtTime(0.0001, at);
-    g.gain.exponentialRampToValueAtTime(vol, at + 0.02);
+    g.gain.exponentialRampToValueAtTime(Math.max(vol, 0.0002), at + 0.015);
     g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
     o.connect(g).connect(c.destination);
     o.start(at); o.stop(at + dur + 0.05);
+  },
+  /* 효과음 스타일 (2026-12-16 사용자 확정, 시험 페이지 web/tests/sound.html):
+     평소는 8비트 칩튠(사각파, 짧고 또렷), 전설·레벨업·문 열림만 맑은 오르골(사인파+한 옥타브 위 배음, 긴 여운).
+     w=파형 gap=음 간격(초) dur=음 길이 vol=기본 볼륨 over=배음 배수 overV=배음 볼륨 비율 */
+  STYLE: {
+    chip: { w: 'square', gap: 0.07, dur: 0.11, vol: 0.09 },
+    box: { w: 'sine', gap: 0.1, dur: 0.45, vol: 0.22, over: 2, overV: 0.35 },
+  },
+  /* 소리 표: n=음(Hz), s=스타일(없으면 chip), v=볼륨 배수(등급 따라 점점 크게: 노멀 0.8 < 레어 0.9 < 에픽 1 < 전설 1.3, 자주 나는 뒤집기·코인 0.6).
+     전체 크기는 설정의 효과음 슬라이더 하나가 함께 줄여요. */
+  SFX: {
+    coin: { n: [988, 1319] }, stamp: { n: [392, 523, 784] }, pull: { n: [523, 659, 784] },
+    legend: { n: [523, 659, 784, 1047, 1319, 1568], s: 'box', v: 1.3 },
+    ok: { n: [660, 880], v: 0.8 }, water: { n: [880, 660, 520] }, tick: { n: [1200] },
+    // 도트 연출(연출_기획.md): 문 열림·카드 뒤집기·등급·전설 컷인·지갑 코인·레벨업
+    door: { n: [262, 330, 392, 523], s: 'box' }, flip: { n: [1047], v: 0.6 },
+    'rank-rare': { n: [659, 988], v: 0.9 }, 'rank-epic': { n: [587, 880, 1175] },
+    'legend-cut': { n: [392, 523, 659, 784, 1047, 1319, 1568, 2093], s: 'box', v: 1.3 },
+    'coin-fly': { n: [1568, 2093], v: 0.6 }, lvup: { n: [523, 659, 784, 1047, 784, 1047], s: 'box' },
   },
   play(kind) {
     const u = me();
     const v = u ? u.settings.sfx : 0.5;
     if (!v || !this.ensure()) return;
-    const seq = { coin: [988, 1319], stamp: [392, 523, 784], pull: [523, 659, 784], legend: [523, 659, 784, 1047, 1319, 1568], ok: [660, 880], water: [880, 660, 520], tick: [1200],
-      // 도트 연출(연출_기획.md): 문 열림·카드 뒤집기·등급·전설 컷인·지갑 코인·레벨업
-      door: [262, 330, 392, 523], flip: [1047], 'rank-rare': [659, 988], 'rank-epic': [587, 880, 1175], 'legend-cut': [392, 523, 659, 784, 1047, 1319, 1568, 2093],
-      'coin-fly': [1568, 2093], lvup: [523, 659, 784, 1047, 784, 1047] }[kind] || [660];
-    seq.forEach((f, i) => this.tone(f, this.ctx.currentTime + i * 0.085, 0.18, 0.2 * v));
+    const sd = this.SFX[kind] || { n: [660] }, st = this.STYLE[sd.s || 'chip'], t0 = this.ctx.currentTime;
+    sd.n.forEach((f, i) => {
+      const at = t0 + i * st.gap, vol = st.vol * (sd.v || 1) * v;
+      this.tone(f, at, st.dur, vol, st.w);
+      if (st.over) this.tone(f * st.over, at, st.dur * 0.6, vol * st.overV, 'sine');
+    });
   },
   syncBgm() {
     const u = me();
